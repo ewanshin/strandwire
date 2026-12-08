@@ -66,11 +66,14 @@ tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
 # inside script.sh:
 cd <repo>
 export PATH="/opt/homebrew/bin:$PATH"
+git fetch origin && git reset --hard origin/<branch>
 git submodule update --init --depth 1
 cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 ```
 
 - Mac의 저장소는 GitHub 클론이다. **검증할 커밋을 먼저 origin에 push해야 한다.**
+  스크립트가 클론을 그 커밋으로 맞춘다. `build/`는 gitignore되어 있으니 끝난 뒤에는 로그만 지운다.
+- Mac은 꺼져 있거나 잠들어 있을 수 있다. SSH가 시간 초과되면 macOS 검사를 보류로 기록한다.
 - 비대화형 SSH 셸에는 Homebrew가 PATH에 없다. 스크립트에서 `/opt/homebrew/bin`을 앞에 붙인다.
 - 스크립트는 표준 입력으로 파일째 보낸다. Windows에서 만든 파일은 CR을 제거한다.
 - Mac의 방화벽이 꺼져 있어서 listen하는 서버가 권한 대화상자를 띄우지 않는다.
@@ -160,6 +163,9 @@ protobuf:
 - NetworkClient에 stdin을 파이프로 넣으려면 git bash를 쓴다:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1의 스크립트 블록 파이프는 네이티브 프로세스의 stdin에 제때 닿지 않아 멈춘다.
+- 스크립트에서 Windows 서버 멈추기: git bash의 `kill -INT`는 콘솔 프로세스에 닿지 않는다.
+  `CREATE_NO_WINDOW`로 띄운 도우미에서 `AttachConsole` + `GenerateConsoleCtrlEvent`로 진짜 Ctrl+C를 보낸다.
+  Linux와 macOS는 `kill -INT`나 `kill -TERM`을 받는다.
 
 ## 변경 절차
 

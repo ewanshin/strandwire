@@ -22,8 +22,13 @@
   - Linux: WSL2 Ubuntu 22.04, g++ 11.4, CMake 3.22.
   - macOS: 27.0 arm64, Apple clang 21, CMake 3.31.
 - 이 변경 뒤 세 플랫폼에서 빌드와 테스트를 검증: Windows와 Linux 2026-10-02, macOS 2026-10-06.
-- Windows 클라이언트 교차 접속은 와이어 변경 뒤 세 플랫폼에서 검증
-  (Windows와 Linux 2026-09-20, macOS 2026-09-22).
+  - Windows와 Linux에서 Ctrl+C/SIGINT로 서버가 깨끗하게 멈춘다.
+  - macOS에서 종료 코드 1(잘못된 설정), 0(정상 정지), 2(사용 중인 포트)를 확인했다.
+- 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
+  - `smoke_test` 연속 20회.
+  - 세션 100개의 `DummyClient`.
+  - 그 OS의 서버에 Windows `NetworkClient`와 `DummyClient`로 접속, 한국어 이름과 채팅.
+- GitHub Actions가 공개 `master`로의 push마다 세 OS에서 빌드하고 테스트한다(2026-12-09부터).
 - 예정된 클라이언트: 순수 C++(있음), Godot, 어쩌면 Unity. Godot/cocos2d-x 클라이언트는 아직 없다.
 
 ## 개요
@@ -414,6 +419,11 @@ DATA에 FAILED로 응답 등.
 - `exit_instance()`: listen 소켓을 닫는다. `wait()` 뒤에, 또는 `start()`를 부른 적이 없을 때.
 - SIGINT/SIGTERM은 `signal_set`으로 들어와 `stop()`을 부른다.
 - 포트 0은 임시 포트를 고른다. `port()`로 읽는다(테스트용).
+- `init_instance()`는 TIME_WAIT 연결이 재시작을 막지 않도록 `reuse_address(true)`를 켠다.
+  - Linux와 macOS: 다른 서버가 listen 중인 포트는 여전히 bind에 실패하므로 listen 단계가 종료 코드 2로
+    실패한다.
+  - Windows: `SO_REUSEADDR` 때문에 bind가 성공하므로 같은 포트의 두 번째 서버가 오류 없이 시작한다
+    (2026-12-09 확인). 알려진 제약이다.
 - 서버 하나가 게이트웨이와 LOBBY 백엔드를 겸한다. 게이트웨이를 별도 프로세스로 나누고 서버 간 구간을 설계하는 것은
   나중이다(이슈 #13). 지역별 게이트웨이는 이슈 #19. sid의 `idc` 부분은 그것을 위해 남겨 두었다.
 

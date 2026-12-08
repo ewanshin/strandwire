@@ -22,8 +22,13 @@ Latest tag `v0.3.0` (2026-09-22). The next tag is `v1.0.0`.
   - Linux: WSL2 Ubuntu 22.04, g++ 11.4, CMake 3.22.
   - macOS: 27.0 arm64, Apple clang 21, CMake 3.31.
 - Build and tests were verified on all three after these changes: Windows and Linux 2026-10-02, macOS 2026-10-06.
-- A Windows-client cross-connection was verified on all three after the wire change
-  (Windows and Linux 2026-09-20, macOS 2026-09-22).
+  - Ctrl+C/SIGINT stops the server cleanly on Windows and Linux.
+  - macOS returned exit codes 1 (bad config), 0 (clean stop) and 2 (busy port).
+- After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
+  - `smoke_test` 20 times in a row.
+  - `DummyClient` with 100 sessions.
+  - A Windows `NetworkClient` and `DummyClient` against that OS's server, with Korean names and chat.
+- GitHub Actions builds and tests all three on every push to the public `master` (since 2026-12-09).
 - Planned clients: pure C++ (present), Godot, maybe Unity. No Godot/cocos2d-x client yet.
 
 ## Overview
@@ -426,6 +431,11 @@ removes the session from the map. The object is freed once the map and the runni
 - `exit_instance()`: closes the listen socket. After `wait()`, or when `start()` never ran.
 - SIGINT/SIGTERM arrive through `signal_set` and call `stop()`.
 - Port 0 picks an ephemeral port; read it with `port()` (for tests).
+- `init_instance()` sets `reuse_address(true)` so a restart is not blocked by connections in TIME_WAIT.
+  - Linux and macOS: a port another server is listening on still fails the bind, so the listen phase fails
+    with exit code 2.
+  - Windows: `SO_REUSEADDR` lets the bind succeed, so a second server on the same port starts without an error
+    (checked 2026-12-09). Known limitation.
 - One server plays both gateway and LOBBY backend. Splitting the gateway into its own process and designing the
   server-to-server segment come later (issue #13). A gateway per region is issue #19; the sid's `idc` part is kept for it.
 

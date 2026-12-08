@@ -66,11 +66,14 @@ tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
 # inside script.sh:
 cd <repo>
 export PATH="/opt/homebrew/bin:$PATH"
+git fetch origin && git reset --hard origin/<branch>
 git submodule update --init --depth 1
 cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 ```
 
 - The Mac repository is a GitHub clone. **The commit under test must be pushed to origin first.**
+  The script resets the clone to it; `build/` is gitignored, so remove only logs afterwards.
+- The Mac may be off or asleep. If SSH times out, record the macOS check as pending.
 - Non-interactive SSH shells have no Homebrew on PATH. Prepend `/opt/homebrew/bin` in the script.
 - Send scripts as files through standard input. Strip CRs from files created on Windows.
 - The Mac's firewall is off, so a listening server pops no permission dialog.
@@ -160,6 +163,9 @@ Adding or removing a source file touches three places (`CMakeLists.txt`, `.vcxpr
 - To pipe stdin into NetworkClient use git bash:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1 script-block pipes do not reach a native process's stdin in time and hang.
+- Stopping a Windows server from a script: git bash `kill -INT` does not reach a console process.
+  Send a real Ctrl+C with `AttachConsole` + `GenerateConsoleCtrlEvent` from a helper started with
+  `CREATE_NO_WINDOW`. Linux and macOS take `kill -INT` or `kill -TERM`.
 
 ## Change procedures
 
