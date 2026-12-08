@@ -8,15 +8,22 @@ specified in `docs/protocol.md`; how to build and run is in `docs/build.md`.
 
 ## Current state
 
-`v0.3.0`, 2026-09-22.
+Latest tag `v0.3.0` (2026-09-22). The next tag is `v1.0.0`.
 
 - `v0.2.0` (2026-09-19): asio + CMake migration, LPN framing + protobuf protocol.
 - `v0.3.0` (2026-09-22): the duplicate length field was removed and `type_` was flattened to one operation per value (wire change).
-- Build, tests, execution and a Windows-client cross-connection were verified on all three OSes
-  (after the wire change: Windows and Linux 2026-09-20, macOS 2026-09-22).
+- After `v0.3.0` (2026-10-02, no wire change):
+  - Start-up split into `pre_init_instance`/`init_instance`/`start`, with exit codes 1/2/3.
+  - The server's command line holds only `--ip`, `--sid` and `--config`; everything else is in the environment file.
+  - Listening (bind/listen) is separate from serving (accept and packet handling).
+  - `.clang-format` added.
+- Verified platforms:
   - Windows: MSVC. Both CMake and the VS solution.
   - Linux: WSL2 Ubuntu 22.04, g++ 11.4, CMake 3.22.
   - macOS: 27.0 arm64, Apple clang 21, CMake 3.31.
+- Build and tests were verified on all three after these changes: Windows and Linux 2026-10-02, macOS 2026-10-06.
+- A Windows-client cross-connection was verified on all three after the wire change
+  (Windows and Linux 2026-09-20, macOS 2026-09-22).
 - Planned clients: pure C++ (present), Godot, maybe Unity. No Godot/cocos2d-x client yet.
 
 ## Overview

@@ -8,15 +8,22 @@
 
 ## 현재 상태
 
-`v0.3.0`, 2026-09-22.
+최신 태그 `v0.3.0`(2026-09-22). 다음 태그는 `v1.0.0`이다.
 
 - `v0.2.0`(2026-09-19): asio + CMake 이식, LPN 프레이밍 + protobuf 프로토콜.
 - `v0.3.0`(2026-09-22): 중복 길이 필드 제거, `type_`를 값 하나당 연산 하나로 평탄화(와이어 변경).
-- 빌드, 테스트, 실행, Windows 클라이언트 교차 접속을 세 OS 모두에서 검증
-  (와이어 변경 뒤: Windows와 Linux 2026-09-20, macOS 2026-09-22).
+- `v0.3.0` 이후(2026-10-02, 와이어 변경 없음):
+  - 시작을 `pre_init_instance`/`init_instance`/`start`로 나누고 종료 코드 1/2/3을 둔다.
+  - 서버 명령줄에는 `--ip`, `--sid`, `--config`만 있다. 나머지는 환경 파일에 있다.
+  - listen(bind/listen)과 serve(accept와 패킷 처리)를 분리했다.
+  - `.clang-format`을 추가했다.
+- 검증한 플랫폼:
   - Windows: MSVC. CMake와 VS 솔루션 둘 다.
   - Linux: WSL2 Ubuntu 22.04, g++ 11.4, CMake 3.22.
   - macOS: 27.0 arm64, Apple clang 21, CMake 3.31.
+- 이 변경 뒤 세 플랫폼에서 빌드와 테스트를 검증: Windows와 Linux 2026-10-02, macOS 2026-10-06.
+- Windows 클라이언트 교차 접속은 와이어 변경 뒤 세 플랫폼에서 검증
+  (Windows와 Linux 2026-09-20, macOS 2026-09-22).
 - 예정된 클라이언트: 순수 C++(있음), Godot, 어쩌면 Unity. Godot/cocos2d-x 클라이언트는 아직 없다.
 
 ## 개요
