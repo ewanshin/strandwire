@@ -124,6 +124,22 @@ protobuf:
 소스 파일을 추가하거나 지우면 세 곳(`CMakeLists.txt`, `.vcxproj`, `.vcxproj.filters`)을 건드린다. 어긋나면 CTest
 `check_vs_sync`가 실패한다. 절차는 아래 "변경 절차"에 있다.
 
+### GitHub Actions
+
+`.github/workflows/ci.yml`이 세 CMake 프리셋을 빌드하고 CTest 테스트 넷을 돌린다.
+
+| 잡 | 러너 | 컴파일러 | CMake |
+|---|---|---|---|
+| `windows-msvc` | `windows-latest` | MSVC (러너의 최신 VS) | latest |
+| `linux` | `ubuntu-22.04` | g++ 11 | 3.21.x (선언한 최소 버전) |
+| `macos` | `macos-latest` | Apple clang | latest |
+
+- 트리거: 공개 저장소 `master`로의 push와 pull request, 그리고 수동 실행(`workflow_dispatch`).
+- 사설 저장소에 `work`를 push해도 돌지 않는다.
+- Windows: vswhere가 Visual Studio를 찾고 `vcvars64.bat`이 Ninja 프리셋에 필요한 개발자 환경을 잡는다.
+- Linux와 macOS는 컴파일 결과를 ccache로 실행 사이에 보관한다. 빌드 시간의 대부분은 protobuf다.
+- VS 솔루션은 아직 CI에서 빌드하지 않는다.
+
 ## 실행
 
 ```
@@ -162,5 +178,6 @@ protobuf:
 
 **변경 검증.** Windows에서 CMake와 VS 솔루션으로, Linux(WSL2)에서 빌드하고 CTest 테스트 넷을 돌린다. Mac이
 켜져 있으면 macOS 검사도 돌린다. Mac의 저장소는 GitHub 클론이므로 먼저 push한다.
+공개한 뒤에는 공개 `master`의 GitHub Actions 실행 결과를 확인한다.
 
 메시지 추가, 와이어 변경, 시작 단계 변경: `docs/architecture.ko.md`의 "변경 절차".

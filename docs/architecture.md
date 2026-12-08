@@ -44,6 +44,8 @@ There are 9 projects (build targets). Other folders and files:
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - the hand-maintained VS solution and its
   shared property sheets.
 - `tools/build_protobuf.ps1` - installs protobuf for the VS solution into `third_party/_install/`.
+- `tools/publish_public.sh` - builds the `public-en` branch for the public repository.
+- `.github/workflows/ci.yml` - GitHub Actions build and test on three OSes (`docs/build.md`, "GitHub Actions").
 - `third_party/` - three git submodules.
   - `asio` - headers in `third_party/asio/include/`.
   - `protobuf` - tag `v3.21.12`.

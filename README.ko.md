@@ -3,6 +3,8 @@ strandwire
 
 [English](README.md) | 한국어
 
+[![CI](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml/badge.svg)](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml)
+
 개인 취미용 네트워크 서버/클라이언트.
 
 - 구성 요소: standalone asio 1.38.2 + C++20 코루틴, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+

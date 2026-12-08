@@ -43,6 +43,8 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
   - `console.h` - 콘솔 UTF-8 입출력 헬퍼와 ESC 키 감시. `main.cpp` 파일에서만 include한다.
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - 손으로 관리하는 VS 솔루션과 공유 속성 시트.
 - `tools/build_protobuf.ps1` - VS 솔루션용 protobuf를 `third_party/_install/`에 설치한다.
+- `tools/publish_public.sh` - 공개 저장소용 `public-en` 브랜치를 만든다.
+- `.github/workflows/ci.yml` - 세 OS에서 GitHub Actions 빌드와 테스트(`docs/build.ko.md`, "GitHub Actions").
 - `third_party/` - git 서브모듈 셋.
   - `asio` - 헤더는 `third_party/asio/include/`.
   - `protobuf` - 태그 `v3.21.12`.

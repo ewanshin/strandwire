@@ -3,6 +3,8 @@ strandwire
 
 English | [한국어](README.ko.md)
 
+[![CI](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml/badge.svg)](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml)
+
 A personal network server/client project.
 
 - Stack: standalone asio 1.38.2 + C++20 coroutines, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+

@@ -1,0 +1,90 @@
+# Build and test the three CMake presets. The Visual Studio solution is not built here yet.
+#
+# 세 CMake 프리셋을 빌드하고 테스트한다. Visual Studio 솔루션은 아직 여기서 빌드하지 않는다.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cmake:
+    name: ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            preset: windows-msvc
+            cmake: latest
+          # Linux builds with the declared CMake minimum (3.21) and Ubuntu 22.04's g++ 11.
+          # Linux는 선언한 CMake 최소 버전(3.21)과 Ubuntu 22.04의 g++ 11로 빌드한다.
+          - os: ubuntu-22.04
+            preset: linux
+            cmake: "~3.21.0"
+            launcher: ccache
+          - os: macos-latest
+            preset: macos
+            cmake: latest
+            launcher: ccache
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: lukka/get-cmake@v4.5.1
+        with:
+          cmakeVersion: ${{ matrix.cmake }}
+
+      # The protobuf build is most of the time. ccache keeps it between runs.
+      # protobuf 빌드가 시간의 대부분이다. ccache가 실행 사이에 결과를 보관한다.
+      - uses: hendrikmuhs/ccache-action@v1.2.27
+        if: matrix.launcher == 'ccache'
+        with:
+          key: ${{ matrix.preset }}
+          max-size: 1G
+
+      # The Ninja preset needs the VS developer environment. Run vcvars64 and export what it changed.
+      # Ninja 프리셋에는 VS 개발자 환경이 필요하다. vcvars64를 실행하고 바뀐 변수를 내보낸다.
+      - name: Run vcvars64
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set > "%RUNNER_TEMP%\msvc_env.txt"
+      - name: Export the MSVC environment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP\msvc_env.txt" | ForEach-Object {
+            $name, $value = $_ -split '=', 2
+            if ($name -and [Environment]::GetEnvironmentVariable($name) -ne $value) {
+              "$name=$value" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ${{ matrix.launcher }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ matrix.launcher }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}

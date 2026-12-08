@@ -124,6 +124,22 @@ References:
 Adding or removing a source file touches three places (`CMakeLists.txt`, `.vcxproj`, `.vcxproj.filters`); the CTest
 `check_vs_sync` fails on drift. The procedure is in "Change procedures" below.
 
+### GitHub Actions
+
+`.github/workflows/ci.yml` builds the three CMake presets and runs the four CTest tests.
+
+| Job | Runner | Compiler | CMake |
+|---|---|---|---|
+| `windows-msvc` | `windows-latest` | MSVC (the runner's latest VS) | latest |
+| `linux` | `ubuntu-22.04` | g++ 11 | 3.21.x (the declared minimum) |
+| `macos` | `macos-latest` | Apple clang | latest |
+
+- Triggers: push and pull request to `master` of the public repository, and by hand (`workflow_dispatch`).
+- Pushing `work` to the private repository does not trigger it.
+- Windows: vswhere finds Visual Studio and `vcvars64.bat` sets up the developer environment the Ninja preset needs.
+- Linux and macOS keep compiler output in ccache between runs. protobuf is most of the build time.
+- The VS solution is not built in CI yet.
+
 ## Run
 
 ```
@@ -164,6 +180,7 @@ the first field of a response is `required int32 error_code_ = 1`, error codes i
 
 **Verifying a change.** Build and run the four CTest tests on Windows with CMake and with the VS solution, and
 on Linux (WSL2). Run the macOS check when the Mac is reachable; its repository is a GitHub clone, so push first.
+After publishing, check the GitHub Actions run of the public `master`.
 
 Adding a message, changing the wire and changing the start-up phases: `docs/architecture.md`, "Change procedures".
 
