@@ -134,6 +134,7 @@ spdlog 비동기 로거의 래퍼 `nslog::logger`.
 
 **시작 단계**는 순서대로이며 `server_app`의 생명주기 메서드로 묶인다. 첫 실패에서 순서가 멈추고, 올라온 단계만
 역순으로 내린다. 모든 단계가 올라오기 전에는 아무것도 accept하지 않는다.
+시작, 실패, 정지의 시퀀스 다이어그램: `docs/startup.ko.md`.
 
 | 메서드 | # | 단계 | 하는 일 | 실패 |
 |---|---|---|---|---|
@@ -499,7 +500,7 @@ ctest --preset windows-msvc -R smoke_test --output-on-failure  # one
    `wire_test`의 `test_documented_examples`가 예시를 구현과 대조한다.
 
 **시작 단계 변경.** `ServerLib/server_app.cpp`의 `PHASES[]`에 행 하나, 멤버 함수 둘, 같은 위치의 `phase_id` 값
-하나를 추가한다. `static_assert`가 표와 enum의 크기를 같게 지킨다. 이 문서의 단계 표와
-`tests/app_test.cpp`의 기대 trace를 갱신한다.
+하나를 추가한다. `static_assert`가 표와 enum의 크기를 같게 지킨다. 이 문서의 단계 표, `docs/startup.md`의
+다이어그램, `tests/app_test.cpp`의 기대 trace를 갱신한다.
 
 소스 파일 추가, `.proto` 추가, 변경 검증: `docs/build.ko.md`의 "변경 절차".

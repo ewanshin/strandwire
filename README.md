@@ -74,6 +74,7 @@ Documents
 |---|---|
 | `docs/architecture.md` | Projects, wire protocol summary, thread model, session and server lifecycles, tests |
 | `docs/build.md` | Building on each OS (CMake, Visual Studio solution, protobuf), running the executables |
+| `docs/startup.md` | Server start-up, failure and stop as sequence diagrams, with a real start-up log |
 | `docs/protocol.md` | Protocol: byte layout, messages, examples, design decisions, change guide |
 | `docs/specs/2026-09-17-asio-cmake-migration-design.md` | asio/CMake migration design and the alternatives considered |
 

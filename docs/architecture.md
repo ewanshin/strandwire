@@ -137,6 +137,7 @@ Everything between process start and "server ready" is in `ServerLib/server_app.
 
 **Start-up phases**, in order, grouped into the lifecycle methods of `server_app`. The first failure stops
 the sequence and tears down only the phases that came up, in reverse. Nothing is accepted before every phase is up.
+Sequence diagrams of start, failure and stop: `docs/startup.md`.
 
 | Method | # | Phase | What | Failure |
 |---|---|---|---|---|
@@ -512,7 +513,8 @@ Not covered by the automated tests, because their stdin is not a console.
 
 **Changing the start-up phases.** Add one row to `PHASES[]` in `ServerLib/server_app.cpp`, the two member
 functions, and one `phase_id` value at the same position; a `static_assert` keeps the table and the enum the same
-size. Update the phase table in this document and the expected traces in `tests/app_test.cpp`.
+size. Update the phase table in this document, the diagrams in `docs/startup.md`, and the expected traces in
+`tests/app_test.cpp`.
 
 Adding source files, `.proto` files and verifying a change: `docs/build.md`, "Change procedures".
 
