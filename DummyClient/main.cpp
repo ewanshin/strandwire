@@ -1,5 +1,8 @@
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -33,11 +36,12 @@ int main(int argc, char* argv[])
     std::uint16_t port = LISTEN_PORT;
     int sessions = 100;
     int duration_sec = 0;
+    int interval_ms = 1000;
 
     if (argc < 2)
-        std::cout
-            << "Usage: " << argv[0]
-            << " --ip 127.0.0.1 --port 10000 --session 100 --duration 10 [--log-level info] [--log-dir <folder>]\n";
+        std::cout << "Usage: " << argv[0]
+                  << " --ip 127.0.0.1 --port 10000 --session 100 --duration 10 [--interval-ms 1000]"
+                     " [--log-level info] [--log-dir <folder>]\n";
     if (const char* v = option_value(argc, argv, "--ip"))
         ip = v;
     if (const char* v = option_value(argc, argv, "--port"))
@@ -46,6 +50,13 @@ int main(int argc, char* argv[])
         sessions = std::atoi(v);
     if (const char* v = option_value(argc, argv, "--duration"))
         duration_sec = std::atoi(v);
+    if (const char* v = option_value(argc, argv, "--interval-ms"))
+        interval_ms = std::atoi(v);
+    if (interval_ms < 1)
+    {
+        std::cerr << "--interval-ms must be >= 1\n";
+        return 1;
+    }
 
     // Logging: console only by default. --log-dir turns the daily file log on.
     // Per-session "LOGIN OK" lines are debug level; use --log-level debug to see them.
@@ -68,12 +79,13 @@ int main(int argc, char* argv[])
     // 통계를 읽기 위해서일 뿐이다. 그동안은 io_context가 세션을 살아 있게 한다.
     asio::io_context io;
     std::vector<std::shared_ptr<dummy_session>> list;
+    const auto started = std::chrono::steady_clock::now();
     try
     {
         const asio::ip::tcp::endpoint target(asio::ip::make_address(ip), port);
         for (int i = 0; i < sessions; ++i)
         {
-            auto s = std::make_shared<dummy_session>(io, 1001 + i);
+            auto s = std::make_shared<dummy_session>(io, 1001 + i, std::chrono::milliseconds(interval_ms));
             s->start(target);
             list.push_back(std::move(s));
         }
@@ -99,6 +111,8 @@ int main(int argc, char* argv[])
         client_log.stop();
         return 1;
     }
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+
     // flush the log before the statistics line; statics are still alive
     // 통계 줄보다 먼저 로그를 플러시한다. 정적 객체는 아직 살아 있다
     client_log.stop();
@@ -110,12 +124,33 @@ int main(int argc, char* argv[])
     // 종료 코드는 모든 세션이 로그인했을 때만 0이다: 스크립트용 합격/불합격 신호.
     std::size_t logged_in = 0;
     std::size_t chats = 0;
+    std::vector<double> latencies;
     for (const auto& s : list)
     {
         if (s->logged_in())
             ++logged_in;
         chats += s->chats_received();
+        latencies.insert(latencies.end(), s->latencies_ms().begin(), s->latencies_ms().end());
     }
-    std::cout << "sessions=" << sessions << " logged_in=" << logged_in << " chats_received=" << chats << '\n';
+
+    // Throughput is chats_received over the whole run, including the connect and login ramp.
+    // Latency percentiles are nearest-rank over all samples; 0 when there are none.
+    //
+    // 처리량은 연결과 로그인 구간을 포함한 전체 실행 시간 동안의 chats_received이다.
+    // 지연 백분위수는 모든 표본에 대한 nearest-rank이며, 표본이 없으면 0이다.
+    std::sort(latencies.begin(), latencies.end());
+    const auto percentile = [&latencies](double p)
+    {
+        if (latencies.empty())
+            return 0.0;
+        const auto rank = static_cast<std::size_t>(std::ceil(p * static_cast<double>(latencies.size())));
+        return latencies[std::max<std::size_t>(rank, 1) - 1];
+    };
+    const double throughput = elapsed.count() > 0 ? static_cast<double>(chats) / elapsed.count() : 0.0;
+
+    std::cout << "sessions=" << sessions << " logged_in=" << logged_in << " chats_received=" << chats << std::fixed
+              << std::setprecision(1) << " throughput_msg_per_s=" << throughput << std::setprecision(3)
+              << " latency_p50_ms=" << percentile(0.50) << " latency_p99_ms=" << percentile(0.99)
+              << " latency_samples=" << latencies.size() << '\n';
     return logged_in == static_cast<std::size_t>(sessions) ? 0 : 1;
 }

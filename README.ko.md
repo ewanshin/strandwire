@@ -77,6 +77,7 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 | `docs/build.md` | OS별 빌드(CMake, Visual Studio 솔루션, protobuf)와 실행 파일 사용법 |
 | `docs/startup.md` | 서버 시작, 실패, 정지를 시퀀스 다이어그램으로. 실제 시작 로그 포함 |
 | `docs/protocol.md` | 프로토콜: 바이트 배치, 메시지, 예시, 설계 결정, 변경 가이드 |
+| `docs/benchmark.md` | 첫 부하 측정, 실행 방법, 측정이 보여 주는 것과 보여 주지 못하는 것 |
 | `docs/specs/2026-09-17-asio-cmake-migration-design.md` | asio/CMake 이식 설계와 검토한 대안 |
 
 모든 문서는 옆에 한국어판(`*.ko.md`)이 있다. 코드 주석은 영어 뒤에 한국어가 따른다.

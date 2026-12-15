@@ -49,6 +49,8 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - 손으로 관리하는 VS 솔루션과 공유 속성 시트.
 - `tools/build_protobuf.ps1` - VS 솔루션용 protobuf를 `third_party/_install/`에 설치한다.
 - `tools/publish_public.sh` - 공개 저장소용 `public-en` 브랜치를 만든다.
+- `tools/bench.sh` - 스레드 수 × 세션 수 조합마다 `NetworkServer`와 `DummyClient`를 돌려 Markdown 표를 출력한다
+  (`docs/benchmark.ko.md`).
 - `.github/workflows/ci.yml` - 세 OS에서 GitHub Actions 빌드와 테스트(`docs/build.ko.md`, "GitHub Actions").
 - `third_party/` - git 서브모듈 셋.
   - `asio` - 헤더는 `third_party/asio/include/`.
@@ -227,11 +229,18 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 바꾼 뒤에는 이것으로 확인한다.
 
 - 단일 스레드 `io_context` 위의 세션 N개.
-- 세션마다: 터널 열기 → `UserName<n>`으로 로그인 → 0-1초 임의 지연 → 매초 채팅. 하트비트도 보낸다.
-- 옵션: `--ip --port --session --duration`.
-- `--duration`(초) 0이면 영원히 돈다. 아니면 그 시간 뒤에 통계(`sessions`, `logged_in`, `chats_received`)를
-  출력하고 끝난다.
+- 세션마다: 터널 열기 → `UserName<n>`으로 로그인 → 0..interval-1 ms 임의 지연 → 매 주기 채팅. 하트비트도 보낸다.
+- 채팅 줄은 `#<seq>`로 끝난다. 세션이 자기 줄을 되돌려 받으면(자기 이름과 대기 중인 `<seq>`를 담은 `chat_noti`)
+  그 왕복 시간이 지연 표본 하나다. 와이어는 바뀌지 않는다.
+- 옵션: `--ip --port --session --duration --interval-ms`(기본 1000).
+- `--duration`(초) 0이면 영원히 돈다. 아니면 그 시간 뒤에 통계 한 줄을 출력하고 끝난다:
+  `sessions logged_in chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples`
+  (`key=value`, `tools/bench.sh`가 파싱한다).
+  - `throughput_msg_per_s`는 연결과 로그인 구간을 포함한 전체 실행 시간 동안의 `chats_received`이다.
+  - 지연 백분위수는 모든 표본에 대한 nearest-rank이며, 표본이 없으면 0이다.
 - 모든 세션이 로그인했으면 종료 코드 0. 스크립트의 합격/불합격 판정에 쓸 수 있다.
+- 스레드 하나에 동기 쓰기라서, 초당 약 9만 건 넘게 받으면 서버가 아니라 이쪽이 병목이다
+  (`docs/benchmark.ko.md`).
 
 ### wire_test
 

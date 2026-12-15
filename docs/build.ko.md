@@ -160,6 +160,8 @@ protobuf:
 - 서버는 콘솔에서 ESC나 Ctrl+C로 깨끗하게 멈춘다.
 - DummyClient의 세션별 `LOGIN OK`는 debug 레벨이라 기본으로는 숨겨진다.
 - DummyClient는 `--duration` 초 뒤에 끝난다. 모든 세션이 로그인했으면 종료 코드 0.
+  `--interval-ms`(기본 1000)는 세션별 채팅 주기다.
+- `tools/bench.sh`는 스레드 수 × 세션 수 조합마다 측정한다(`docs/benchmark.ko.md`).
 - NetworkClient에 stdin을 파이프로 넣으려면 git bash를 쓴다:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1의 스크립트 블록 파이프는 네이티브 프로세스의 stdin에 제때 닿지 않아 멈춘다.
