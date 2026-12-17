@@ -50,8 +50,8 @@ There are 9 projects (build targets). Other folders and files:
   shared property sheets.
 - `tools/build_protobuf.ps1` - installs protobuf for the VS solution into `third_party/_install/`.
 - `tools/publish_public.sh` - builds the `public-en` branch for the public repository.
-- `tools/bench.sh` - runs `NetworkServer` and `DummyClient` for every threads × sessions combination and prints a
-  Markdown table (`docs/benchmark.md`).
+- `tools/bench.sh` - runs `NetworkServer` and `DummyClient` for every threads × sessions × client processes
+  combination and prints a Markdown table (`docs/benchmark.md`).
 - `.github/workflows/ci.yml` - GitHub Actions build and test on three OSes (`docs/build.md`, "GitHub Actions").
 - `third_party/` - three git submodules.
   - `asio` - headers in `third_party/asio/include/`.
@@ -240,15 +240,17 @@ server's threading or send path, verify with this.
   Heartbeats too.
 - Each chat line ends with `#<seq>`. When the session receives its own line back (`chat_noti` with its name and a
   pending `<seq>`), the round trip is one latency sample. The wire does not change.
-- Options: `--ip --port --session --duration --interval-ms` (default 1000).
+- Options: `--ip --port --session --duration --interval-ms` (default 1000) `--first-index` (default 1001).
+- `--first-index` is the first `<n>` of `UserName<n>`. Several processes against one server need disjoint ranges.
 - `--duration` (seconds) 0 runs forever. Otherwise it prints one statistics line after that time and exits:
-  `sessions logged_in chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples`
+  `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples`
   (`key=value`, parsed by `tools/bench.sh`).
+  - `connected` counts sessions still open at the end. Fewer than `logged_in` means the server closed some.
   - `throughput_msg_per_s` is `chats_received` over the whole run, including the connect and login ramp.
   - Latency percentiles are nearest-rank over all samples; 0 when there are none.
 - Exit code 0 when every session logged in. Usable as a pass/fail check in scripts.
-- It is a single thread with synchronous writes, so above roughly 90k received messages per second it is the
-  bottleneck, not the server (`docs/benchmark.md`).
+- One process is a single thread with synchronous writes. Above about 100k received messages per second it can
+  become the bottleneck before the server; split the load with `tools/bench.sh --clients` (`docs/benchmark.md`).
 
 ### wire_test
 

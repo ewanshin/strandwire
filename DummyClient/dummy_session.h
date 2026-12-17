@@ -31,6 +31,12 @@ public:
     {
         return logged_in_;
     }
+    // Still connected: false once the server or an error closed the session.
+    // 아직 연결됨: 서버나 오류가 세션을 닫았으면 false.
+    bool connected() const noexcept
+    {
+        return socket_.is_open();
+    }
     std::size_t chats_received() const noexcept
     {
         return chats_received_;

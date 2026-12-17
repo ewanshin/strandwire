@@ -34,8 +34,8 @@ std::chrono::milliseconds random_delay(std::chrono::milliseconds interval)
 
 } // namespace
 
-// index becomes the player name "UserName<index>"; main() numbers sessions from 1001.
-// index는 플레이어 이름 "UserName<index>"가 된다. main()은 세션에 1001부터 번호를 매긴다.
+// index becomes the player name "UserName<index>"; main() numbers sessions from --first-index (1001).
+// index는 플레이어 이름 "UserName<index>"가 된다. main()은 세션에 --first-index(1001)부터 번호를 매긴다.
 dummy_session::dummy_session(asio::io_context& io, int index, std::chrono::milliseconds interval)
     : io_(io),
       socket_(io),

@@ -2,78 +2,119 @@
 
 English | [한국어](benchmark.ko.md)
 
-First load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and what they do and do not show.
+Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and what they do and do not show.
 `DummyClient` and its statistics line are in `docs/architecture.md`.
 
 ## Method
 
 - Every session chats once per interval; the server broadcasts each line to all sessions, the sender included.
-  With N sessions the server sends N² `chat_noti` per interval.
+  With N sessions the server sends N² `chat_noti` per interval. That is the offered load.
 - Throughput is `chats_received` over the whole run, including the connect and login ramp.
 - Latency is the round trip from `chat_req` to the sender's own `chat_noti`. The wire does not change.
-- Server and client run on one machine over loopback.
+- Server and clients run on one machine over loopback. The server's log level is `warn`.
+- `--clients K` splits the sessions over K `DummyClient` processes, started 0.25 s apart, with disjoint
+  `--first-index` ranges. One process is single-threaded and becomes the bottleneck first.
+- The script raises the open file limit to 10240 (macOS defaults to 256, about 250 sessions).
 
 ```
-tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"]
-               [--duration 20] [--interval-ms 1000] [--repeat 3]
+tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
+               [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
 ```
 
-Each cell is the median of `--repeat` runs. The server's log level is `warn`.
-
-## Environment
-
-| Item | Value |
+| Column | Meaning |
 |---|---|
-| Machine | MacBook Pro, Apple M6, 12 cores, 24 GB, on AC power |
-| OS and build | macOS, CMake preset `macos` (Apple clang) |
-| Date | 2026-12-16 |
+| `chats_received/s` | Sum over the client processes; median of the repeats |
+| `latency p50 ms` | Median of the processes' p50; median of the repeats |
+| `latency p99 ms` | Largest of the processes' p99 (an upper bound of the combined p99); median of the repeats |
+| `server CPU %` | Server CPU time / wall time; 100 = one core |
+| `client CPU % (max)` | The busiest client process; near 100 means the client is the bottleneck |
+| `all logged in` | Every `DummyClient` exited 0 in every repeat |
+| `connected` | Fewest sessions still open at the end of any repeat |
 
-## Results
+## Environments
 
-20 s per run, 3 runs per cell, interval 1000 ms.
+| Item | macOS | Linux |
+|---|---|---|
+| Machine | MacBook Pro, Apple M6, 12 cores, 24 GB, on AC power | Intel i9-13900HX laptop |
+| OS | macOS 27 | Ubuntu 22.04 on WSL2, 32 logical CPUs, 15 GB |
+| Build | CMake preset `macos` (Apple clang 21) | CMake preset `linux` (GCC 11.4) |
+| Date | 2026-12-18 | 2026-12-18 |
 
-| Threads | Sessions | Throughput msg/s | Latency p50 | Latency p99 | All logged in |
-|---|---|---|---|---|---|
-| 1 | 100 | 9,985 | 2.4 ms | 8.4 ms | yes |
-| 2 | 100 | 9,985 | 3.0 ms | 7.2 ms | yes |
-| 4 | 100 | 9,974 | 2.0 ms | 4.5 ms | yes |
-| 8 | 100 | 9,989 | 2.3 ms | 6.1 ms | yes |
-| 1 | 300 | 88,640 | 6.4 ms | 18.2 ms | no |
-| 2 | 300 | 89,832 | 5.6 ms | 12.4 ms | yes |
-| 4 | 300 | 89,874 | 4.6 ms | 10.4 ms | yes |
-| 8 | 300 | 89,857 | 5.5 ms | 17.9 ms | yes |
+Numbers from different environments are not compared with each other.
 
-30 s per run, 3 runs per cell, 1000 sessions, interval 10000 ms (about 100k msg/s offered).
+## Results: macOS, 100 and 300 sessions
 
-| Threads | Throughput msg/s | Latency p50 | Latency p99 | All logged in |
-|---|---|---|---|---|
-| 1 | 27,679 | 7.8 ms | 30.0 ms | no |
-| 2 | 97,031 | 183.6 ms | 406.2 ms | no |
-| 4 | 98,510 | 239.2 ms | 558.4 ms | yes |
-| 8 | 98,275 | 233.7 ms | 564.8 ms | yes |
+1 client process, 20 s per run, 3 runs per cell, interval 1000 ms.
+
+| Threads | Sessions | Throughput msg/s | Latency p50 | Latency p99 | Server CPU | Client CPU |
+|---|---|---|---|---|---|---|
+| 1 | 100 | 9,994 | 2.8 ms | 8.8 ms | 19% | 20% |
+| 2 | 100 | 9,995 | 3.2 ms | 7.2 ms | 24% | 20% |
+| 4 | 100 | 9,990 | 2.9 ms | 5.4 ms | 27% | 19% |
+| 8 | 100 | 9,994 | 3.7 ms | 5.9 ms | 41% | 26% |
+| 1 | 300 | 89,836 | 3.0 ms | 8.5 ms | 42% | 47% |
+| 2 | 300 | 89,875 | 3.4 ms | 8.1 ms | 54% | 46% |
+| 4 | 300 | 89,912 | 3.0 ms | 5.6 ms | 77% | 46% |
+| 8 | 300 | 89,813 | 3.4 ms | 5.8 ms | 132% | 46% |
+
+All sessions logged in and stayed connected in every cell.
+
+## Results: Linux, 1000 sessions
+
+8 client processes, 20 s per run, 3 runs per cell. The interval sets the offered load.
+
+![Delivered vs offered load at 1000 sessions](benchmark-1000-sessions.svg)
+
+| Offered msg/s | Interval ms | Threads | Throughput msg/s | Latency p50 | Latency p99 | Server CPU | Client CPU | Connected |
+|---|---|---|---|---|---|---|---|---|
+| 100k | 10000 | 1 | 96,512 | 9.1 ms | 31.2 ms | 60% | 8% | 1000 |
+| 100k | 10000 | 2 | 96,146 | 9.1 ms | 23.2 ms | 99% | 9% | 1000 |
+| 100k | 10000 | 4 | 96,457 | 12.8 ms | 29.4 ms | 145% | 10% | 1000 |
+| 100k | 10000 | 8 | 96,409 | 23.8 ms | 67.4 ms | 211% | 12% | 1000 |
+| 200k | 5000 | 1 | 193,058 | 33.8 ms | 104.4 ms | 89% | 14% | 1000 |
+| 200k | 5000 | 2 | 192,246 | 9.8 ms | 29.7 ms | 146% | 15% | 1000 |
+| 200k | 5000 | 4 | 192,702 | 8.2 ms | 28.2 ms | 216% | 18% | 1000 |
+| 200k | 5000 | 8 | 192,830 | 12.4 ms | 49.4 ms | 321% | 23% | 1000 |
+| 333k | 3000 | 1 | 42,316 | 35.4 ms | 785.9 ms | 33% | 13% | 149 |
+| 333k | 3000 | 2 | 195,771 | 10.1 ms | 756.8 ms | 147% | 18% | 649 |
+| 333k | 3000 | 4 | 321,778 | 8.5 ms | 23.5 ms | 286% | 30% | 1000 |
+| 333k | 3000 | 8 | 320,571 | 10.4 ms | 34.1 ms | 454% | 38% | 1000 |
+| 500k | 2000 | 1 | 63,143 | 14.1 ms | 538.2 ms | 45% | 14% | 272 |
+| 500k | 2000 | 2 | 60,694 | 4.5 ms | 510.4 ms | 65% | 16% | 114 |
+| 500k | 2000 | 4 | 481,742 | 10.7 ms | 155.4 ms | 337% | 43% | 902 |
+| 500k | 2000 | 8 | 481,660 | 15.5 ms | 41.3 ms | 596% | 63% | 1000 |
+| 1M | 1000 | 1 | 197,411 | 16.3 ms | 502.9 ms | 91% | 30% | 426 |
+| 1M | 1000 | 2 | 147,089 | 5.1 ms | 314.8 ms | 127% | 28% | 351 |
+| 1M | 1000 | 4 | 245,202 | 5.8 ms | 245.9 ms | 247% | 42% | 328 |
+| 1M | 1000 | 8 | 275,864 | 6.4 ms | 259.1 ms | 428% | 51% | 468 |
+
+Every session logged in in every run. "Connected" below 1000 means the server closed sessions during the run.
+
+For comparison, 1 client process at 100k offered (4 threads): 99,463 msg/s, client CPU 61%, all 1000 connected.
 
 ## What this shows
 
-- Throughput matches N² (100 sessions: 10k, 300 sessions: 90k) and does not change with the thread count. The server is
-  idle at these loads.
-- Latency is a few milliseconds at 100 and 300 sessions.
+- Throughput matches N² while the server keeps up: 10k at 100 sessions, 90k at 300 sessions.
+- At 1000 sessions on Linux the server delivered 200k msg/s with any thread count, 333k with 4 or more threads,
+  and 500k with 8 threads (4 threads lost sessions in one of three runs).
+- No client process passed 63% CPU in the 1000-session runs, so the clients were not the bottleneck.
+- Overload does not degrade gracefully. A session whose send queue reaches 256 frames is closed
+  (`send queue overflow`), and delivered msg/s drops below what a lower load achieved. At 1M offered every thread
+  count lost more than half the sessions.
+- Latency stays in milliseconds where the server keeps up. p99 rises to hundreds of milliseconds just before
+  sessions start to drop.
 
 ## What this does not show
 
-- **The server's limit.** At 1000 sessions and a 1000 ms interval the offered load is about 1M msg/s. The single
-  threaded `DummyClient` cannot read that fast, so the server closed every session with `send queue overflow` (the
-  queue limit is 256). That run is not a server number and is not in the tables.
-- **Thread scaling.** Where the server is idle, the thread count makes no difference. Where it would be busy, the
-  client saturates first. The 1000-session latencies above (p50 about 235 ms) probably include the client's own
-  queueing; this is not verified.
+- **Why the limit is where it is.** At 500k with 8 threads the server used about 6 cores of 32. The bottleneck is
+  not identified; profiling is the next step.
+- **macOS at 1000 sessions.** Not measured with several client processes yet.
 - **Comparison with other servers.** None was measured.
 
-## Known issue
+## Known issues
 
-Connecting 1000 sessions at once overflows the listen backlog. macOS caps it at `kern.ipc.somaxconn` (128), and a few
-sessions get `connection reset by peer`. This is why some cells say "no" for all logged in. One 300-session cell
-with one thread also says "no"; it was not investigated.
-
-## Next
-
-Several `DummyClient` processes (a `--first-index` option so names do not collide), then re-measure thread scaling.
+- `server::accept_loop` retries a failed accept at once. When the server runs out of descriptors
+  (`too many open files`), it spins and logs the error many times per millisecond.
+- On macOS, several processes connecting at the same instant got `connection reset by peer` for some sessions.
+  `netstat -s` showed no listen queue overflow. Starting the processes 0.25 s apart avoids it; the cause is not
+  known.

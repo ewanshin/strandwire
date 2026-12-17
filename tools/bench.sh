@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
-# Runs NetworkServer and DummyClient for every threads x sessions combination and prints a
-# Markdown table. Server and client run on the same machine over loopback.
-# Usage: tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"]
+# Runs NetworkServer and DummyClient for every threads x sessions x clients combination and prints a
+# Markdown table. Server and clients run on the same machine over loopback. With --clients K the
+# sessions are split over K DummyClient processes that run at the same time.
+# Usage: tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
 #                       [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
 #
-# NetworkServer와 DummyClient를 threads x sessions 조합마다 띄우고 Markdown 표를 출력한다.
-# 서버와 클라이언트는 같은 기계에서 루프백으로 돈다.
+# NetworkServer와 DummyClient를 threads x sessions x clients 조합마다 띄우고 Markdown 표를 출력한다.
+# 서버와 클라이언트는 같은 기계에서 루프백으로 돈다. --clients K이면 세션을 동시에 도는
+# DummyClient 프로세스 K개에 나눈다.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bin="$root/build/macos/bin"
+case "$(uname -s)" in
+    Darwin) bin="$root/build/macos/bin" ;;
+    *) bin="$root/build/linux/bin" ;;
+esac
 threads="1 2 4 8"
 sessions="100 300 1000"
+clients="1"
 duration=20
 interval=1000
 repeat=3
@@ -22,6 +28,7 @@ while [ $# -gt 0 ]; do
         --bin) bin="$2" ;;
         --threads) threads="$2" ;;
         --sessions) sessions="$2" ;;
+        --clients) clients="$2" ;;
         --duration) duration="$2" ;;
         --interval-ms) interval="$2" ;;
         --repeat) repeat="$2" ;;
@@ -30,6 +37,14 @@ while [ $# -gt 0 ]; do
     esac
     shift 2
 done
+
+# Every session is one socket on each side. macOS's default soft limit of 256 descriptors makes the
+# server fail accept with "too many open files" at about 250 sessions; raise it for both processes.
+#
+# 세션 하나는 양쪽에 소켓 하나씩이다. macOS의 기본 소프트 한도 256개이면 세션 약 250개에서 서버의
+# accept가 "too many open files"로 실패한다. 두 프로세스 모두를 위해 한도를 올린다.
+ulimit -n 10240 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+echo "open file limit: $(ulimit -n)" >&2
 
 work="$(mktemp -d)"
 server_pid=""
@@ -51,31 +66,119 @@ field()
 # 표준입력 숫자들의 중앙값
 median()
 {
-    sort -n | awk '{ v[NR] = $1 } END { if (NR) print v[int((NR + 1) / 2)]; else print 0 }'
+    grep . | sort -n | awk '{ v[NR] = $1 } END { if (NR) print v[int((NR + 1) / 2)]; else print 0 }'
 }
 
-echo "| threads | sessions | interval ms | chats_received/s | latency p50 ms | latency p99 ms | logged in |"
-echo "|---|---|---|---|---|---|---|"
+# CPU seconds (user + system) a process has used so far. Linux reads /proc; macOS parses ps's
+# [[dd-]hh:]mm:ss.cc.
+#
+# 프로세스가 지금까지 쓴 CPU 초(user + system). Linux는 /proc을 읽고, macOS는 ps의
+# [[dd-]hh:]mm:ss.cc를 파싱한다.
+cpu_seconds()
+{
+    if [ -r "/proc/$1/stat" ]; then
+        awk -v hz="$(getconf CLK_TCK)" '{ sub(/.*\) /, ""); print ($12 + $13) / hz }' "/proc/$1/stat"
+    else
+        ps -o time= -p "$1" | tr -d ' ' | awk -F'[-:]' '{ s = 0; m = 1; for (i = NF; i >= 1; i--) { s += $i * m; m = (i == NF - 2) ? 24 * 3600 : m * 60 } print s }'
+    fi
+}
+
+# "connected" is the fewest sessions still connected at the end of any repeat; fewer than "sessions"
+# means the server closed some (for example on send queue overflow).
+#
+# "connected"는 반복 실행 중 끝까지 연결이 남은 세션 수의 최솟값이다. "sessions"보다 작으면 서버가
+# 일부를 닫았다는 뜻이다(예: 송신 큐 넘침).
+echo "| threads | sessions | clients | interval ms | chats_received/s | latency p50 ms | latency p99 ms | server CPU % | client CPU % (max) | all logged in | connected |"
+echo "|---|---|---|---|---|---|---|---|---|---|---|"
 
 for t in $threads; do
     printf '{"listen_config":{"port":%s,"threads":%s},"log_config":{"level":"warn"}}\n' "$port" "$t" > "$work/server.json"
     "$bin/NetworkServer" --ip 127.0.0.1 --config "$work/server.json" > "$work/server.log" 2>&1 &
     server_pid=$!
     sleep 1
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+        echo "NetworkServer did not start:" >&2
+        cat "$work/server.log" >&2
+        exit 1
+    fi
 
     for n in $sessions; do
-        tp=""; p50=""; p99=""; ok="yes"
-        for r in $(seq "$repeat"); do
-            line="$("$bin/DummyClient" --ip 127.0.0.1 --port "$port" --session "$n" --duration "$duration" \
-                --interval-ms "$interval" | tail -1)" || ok="no"
-            tp="$tp $(field "$line" throughput_msg_per_s)"
-            p50="$p50 $(field "$line" latency_p50_ms)"
-            p99="$p99 $(field "$line" latency_p99_ms)"
+        for k in $clients; do
+            tp=""; p50=""; p99=""; scpu=""; ccpu=""; ok="yes"; conn="$n"
+            for r in $(seq "$repeat"); do
+                # Split n sessions over k processes; the first n % k processes get one more.
+                # 세션 n개를 프로세스 k개에 나눈다. 앞의 n % k개 프로세스가 하나씩 더 받는다.
+                cpu0="$(cpu_seconds "$server_pid")"
+                first=1001
+                pids=""
+                for c in $(seq 0 $((k - 1))); do
+                    per=$((n / k + (c < n % k ? 1 : 0)))
+                    # set +e: bash 3.2 (macOS) would leave the subshell before `time` writes its line
+                    # when DummyClient exits non-zero.
+                    #
+                    # set +e: bash 3.2(macOS)는 DummyClient가 0이 아닌 코드로 끝나면 `time`이 줄을 쓰기
+                    # 전에 서브셸을 빠져나간다.
+                    (
+                        set +e
+                        TIMEFORMAT='%R %U %S'
+                        { time "$bin/DummyClient" --ip 127.0.0.1 --port "$port" --session "$per" \
+                            --duration "$duration" --interval-ms "$interval" --first-index "$first" \
+                            > "$work/out.$c" 2> "$work/err.$c"; } 2> "$work/time.$c"
+                        rc=$?
+                        exit $rc
+                    ) &
+                    pids="$pids $!"
+                    first=$((first + per))
+                    # Stagger the processes: on macOS, several processes connecting at the same instant
+                    # get "connection reset by peer" for some sessions.
+                    #
+                    # 프로세스 시작을 엇갈린다. macOS에서는 여러 프로세스가 같은 순간에 연결하면 일부
+                    # 세션이 "connection reset by peer"를 받는다.
+                    if [ "$c" -lt $((k - 1)) ]; then
+                        sleep 0.25
+                    fi
+                done
+                for p in $pids; do
+                    wait "$p" || ok="no"
+                done
+                cpu1="$(cpu_seconds "$server_pid")"
+
+                # Sum throughput; p50 = median of the processes' p50; p99 = max of their p99, an upper
+                # bound of the combined p99 when every process has the same number of samples.
+                #
+                # 처리량은 합. p50은 프로세스별 p50의 중앙값. p99는 프로세스별 p99의 최댓값이며, 프로세스마다
+                # 표본 수가 같으면 합친 p99의 상한이다.
+                run_tp=0; run_p50=""; run_p99=0; run_ccpu=0; run_conn=0; wall=0
+                for c in $(seq 0 $((k - 1))); do
+                    line="$(tail -1 "$work/out.$c")"
+                    read -r real user sys < "$work/time.$c" || { real=1; user=0; sys=0; }
+                    run_conn=$((run_conn + $(field "$line" connected | grep . || echo 0)))
+                    run_tp="$(awk -v a="$run_tp" -v b="$(field "$line" throughput_msg_per_s)" 'BEGIN { print a + b }')"
+                    run_p50="$run_p50 $(field "$line" latency_p50_ms)"
+                    run_p99="$(awk -v a="$run_p99" -v b="$(field "$line" latency_p99_ms)" 'BEGIN { print (b > a) ? b : a }')"
+                    run_ccpu="$(awk -v a="$run_ccpu" -v r="$real" -v u="$user" -v s="$sys" \
+                        'BEGIN { v = (u + s) / r * 100; print (v > a) ? v : a }')"
+                    wall="$(awk -v a="$wall" -v r="$real" 'BEGIN { print (r > a) ? r : a }')"
+                done
+                if [ "$run_conn" -lt "$conn" ]; then
+                    conn="$run_conn"
+                fi
+                # the server's CPU window spans the staggered starts too
+                # 서버 CPU 구간에는 엇갈린 시작 시간도 들어간다
+                wall="$(awk -v w="$wall" -v k="$k" 'BEGIN { print w + (k - 1) * 0.25 }')"
+                tp="$tp $run_tp"
+                p50="$p50 $(echo "$run_p50" | tr ' ' '\n' | median)"
+                p99="$p99 $run_p99"
+                ccpu="$ccpu $run_ccpu"
+                scpu="$scpu $(awk -v a="$cpu0" -v b="$cpu1" -v w="$wall" 'BEGIN { print (b - a) / w * 100 }')"
+            done
+            printf '| %s | %s | %s | %s | %.0f | %s | %s | %.0f | %.0f | %s | %s |\n' "$t" "$n" "$k" "$interval" \
+                "$(echo "$tp" | tr ' ' '\n' | median)" \
+                "$(echo "$p50" | tr ' ' '\n' | median)" \
+                "$(echo "$p99" | tr ' ' '\n' | median)" \
+                "$(echo "$scpu" | tr ' ' '\n' | median)" \
+                "$(echo "$ccpu" | tr ' ' '\n' | median)" "$ok" "$conn"
         done
-        printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$t" "$n" "$interval" \
-            "$(echo "$tp" | tr ' ' '\n' | grep . | median)" \
-            "$(echo "$p50" | tr ' ' '\n' | grep . | median)" \
-            "$(echo "$p99" | tr ' ' '\n' | grep . | median)" "$ok"
     done
 
     kill -INT "$server_pid" 2>/dev/null || true

@@ -161,7 +161,7 @@ Adding or removing a source file touches three places (`CMakeLists.txt`, `.vcxpr
 - DummyClient's per-session `LOGIN OK` is at debug level and hidden by default.
 - DummyClient exits after `--duration` seconds; exit code 0 when every session logged in.
   `--interval-ms` (default 1000) sets the chat interval per session.
-- `tools/bench.sh` measures every threads × sessions combination (`docs/benchmark.md`).
+- `tools/bench.sh` measures every threads × sessions × client processes combination (`docs/benchmark.md`).
 - To pipe stdin into NetworkClient use git bash:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1 script-block pipes do not reach a native process's stdin in time and hang.
