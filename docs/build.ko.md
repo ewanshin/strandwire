@@ -74,6 +74,8 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 - Mac의 저장소는 GitHub 클론이다. **검증할 커밋을 먼저 origin에 push해야 한다.**
   스크립트가 클론을 그 커밋으로 맞춘다. `build/`는 gitignore되어 있으니 끝난 뒤에는 로그만 지운다.
 - Mac은 꺼져 있거나 잠들어 있을 수 있다. SSH가 시간 초과되면 macOS 검사를 보류로 기록한다.
+- 오래 걸리는 실행(벤치마크)은 `nohup caffeinate -i <command> > /tmp/<log> 2>&1 < /dev/null &`로 시작하고 로그를
+  확인한다. Mac이 잠들지 않고, SSH 연결이 끊겨도 실행이 계속된다.
 - 비대화형 SSH 셸에는 Homebrew가 PATH에 없다. 스크립트에서 `/opt/homebrew/bin`을 앞에 붙인다.
 - 스크립트는 표준 입력으로 파일째 보낸다. Windows에서 만든 파일은 CR을 제거한다.
 - Mac의 방화벽이 꺼져 있어서 listen하는 서버가 권한 대화상자를 띄우지 않는다.
@@ -142,6 +144,9 @@ protobuf:
 - Windows: vswhere가 Visual Studio를 찾고 `vcvars64.bat`이 Ninja 프리셋에 필요한 개발자 환경을 잡는다.
 - Linux와 macOS는 컴파일 결과를 ccache로 실행 사이에 보관한다. 빌드 시간의 대부분은 protobuf다.
 - VS 솔루션은 아직 CI에서 빌드하지 않는다.
+- `macos` 잡은 러너를 기다리다 단계 하나 없이 취소될 수 있다
+  (`The job was not acquired by Runner of type hosted`). GitHub의 macOS 러너 용량 문제이고 코드 문제가 아니다.
+  그 잡만 다시 돌린다: `gh run rerun <run-id> --failed`.
 
 ## 실행
 

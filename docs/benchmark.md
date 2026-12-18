@@ -21,6 +21,14 @@ tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [
                [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
 ```
 
+`--interval-ms` takes one value. The 1000-session tables below came from a shell loop:
+
+```
+for iv in 10000 5000 3000 2000 1000; do
+    bash tools/bench.sh --threads "1 2 4 8" --sessions 1000 --clients 8 --interval-ms $iv
+done
+```
+
 | Column | Meaning |
 |---|---|
 | `chats_received/s` | Sum over the client processes; median of the repeats |

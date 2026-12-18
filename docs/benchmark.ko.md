@@ -21,6 +21,14 @@ tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [
                [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
 ```
 
+`--interval-ms`는 값을 하나만 받는다. 아래 세션 1000개 표는 셸 반복문으로 얻었다:
+
+```
+for iv in 10000 5000 3000 2000 1000; do
+    bash tools/bench.sh --threads "1 2 4 8" --sessions 1000 --clients 8 --interval-ms $iv
+done
+```
+
 | 열 | 뜻 |
 |---|---|
 | `chats_received/s` | 클라이언트 프로세스들의 합. 반복의 중앙값 |

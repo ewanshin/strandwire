@@ -74,6 +74,8 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 - The Mac repository is a GitHub clone. **The commit under test must be pushed to origin first.**
   The script resets the clone to it; `build/` is gitignored, so remove only logs afterwards.
 - The Mac may be off or asleep. If SSH times out, record the macOS check as pending.
+- Long runs (benchmarks): start them with `nohup caffeinate -i <command> > /tmp/<log> 2>&1 < /dev/null &` and poll the
+  log. The Mac stays awake and the run survives a dropped SSH connection.
 - Non-interactive SSH shells have no Homebrew on PATH. Prepend `/opt/homebrew/bin` in the script.
 - Send scripts as files through standard input. Strip CRs from files created on Windows.
 - The Mac's firewall is off, so a listening server pops no permission dialog.
@@ -142,6 +144,9 @@ Adding or removing a source file touches three places (`CMakeLists.txt`, `.vcxpr
 - Windows: vswhere finds Visual Studio and `vcvars64.bat` sets up the developer environment the Ninja preset needs.
 - Linux and macOS keep compiler output in ccache between runs. protobuf is most of the build time.
 - The VS solution is not built in CI yet.
+- A `macos` job can be cancelled after waiting for a runner, with no steps run
+  (`The job was not acquired by Runner of type hosted`). This is GitHub's macOS runner capacity, not the code.
+  Rerun only that job: `gh run rerun <run-id> --failed`.
 
 ## Run
 
