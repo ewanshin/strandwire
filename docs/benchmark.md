@@ -38,7 +38,7 @@ tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [
 | Machine | MacBook Pro, Apple M6, 12 cores, 24 GB, on AC power | Intel i9-13900HX laptop |
 | OS | macOS 27 | Ubuntu 22.04 on WSL2, 32 logical CPUs, 15 GB |
 | Build | CMake preset `macos` (Apple clang 21) | CMake preset `linux` (GCC 11.4) |
-| Date | 2026-12-18 | 2026-12-18 |
+| Date | 2026-12-18, 2026-12-19 (1000 sessions) | 2026-12-18 |
 
 Numbers from different environments are not compared with each other.
 
@@ -92,12 +92,43 @@ Every session logged in in every run. "Connected" below 1000 means the server cl
 
 For comparison, 1 client process at 100k offered (4 threads): 99,463 msg/s, client CPU 61%, all 1000 connected.
 
+## Results: macOS, 1000 sessions
+
+Same settings as the Linux runs: 8 client processes, 20 s per run, 3 runs per cell.
+
+| Offered msg/s | Interval ms | Threads | Throughput msg/s | Latency p50 | Latency p99 | Server CPU | Client CPU | Connected |
+|---|---|---|---|---|---|---|---|---|
+| 100k | 10000 | 1 | 96,801 | 8.4 ms | 32.6 ms | 48% | 10% | 1000 |
+| 100k | 10000 | 2 | 96,471 | 6.3 ms | 15.4 ms | 63% | 10% | 1000 |
+| 100k | 10000 | 4 | 96,578 | 7.0 ms | 15.2 ms | 88% | 10% | 1000 |
+| 100k | 10000 | 8 | 96,783 | 8.8 ms | 12.7 ms | 129% | 11% | 1000 |
+| 200k | 5000 | 1 | 192,759 | 56.0 ms | 176.1 ms | 75% | 19% | 1000 |
+| 200k | 5000 | 2 | 193,343 | 8.2 ms | 29.9 ms | 112% | 20% | 1000 |
+| 200k | 5000 | 4 | 193,166 | 6.2 ms | 19.9 ms | 158% | 20% | 1000 |
+| 200k | 5000 | 8 | 192,994 | 9.0 ms | 20.9 ms | 246% | 22% | 1000 |
+| 333k | 3000 | 1 | 41,540 | 75.1 ms | 806.6 ms | 22% | 9% | 52 |
+| 333k | 3000 | 2 | 322,316 | 20.5 ms | 63.5 ms | 160% | 37% | 1000 |
+| 333k | 3000 | 4 | 321,582 | 9.4 ms | 45.6 ms | 264% | 40% | 1000 |
+| 333k | 3000 | 8 | 321,535 | 10.6 ms | 35.9 ms | 397% | 46% | 1000 |
+| 500k | 2000 | 1 | 45,378 | 17.5 ms | 546.8 ms | 38% | 24% | 125 |
+| 500k | 2000 | 2 | 109,915 | 5.2 ms | 515.7 ms | 91% | 21% | 147 |
+| 500k | 2000 | 4 | 289,678 | 7.3 ms | 514.4 ms | 250% | 45% | 571 |
+| 500k | 2000 | 8 | 481,616 | 75.8 ms | 173.8 ms | 459% | 67% | 1000 |
+| 1M | 1000 | 1 | 160,187 | 7.3 ms | 359.9 ms | 64% | 32% | 360 |
+| 1M | 1000 | 2 | 120,727 | 4.9 ms | 303.5 ms | 81% | 36% | 296 |
+| 1M | 1000 | 4 | 89,509 | 4.3 ms | 292.5 ms | 106% | 37% | 249 |
+| 1M | 1000 | 8 | 272,024 | 5.0 ms | 263.8 ms | 320% | 50% | 422 |
+
+With 1 thread at 333k and above, and with 2 threads at 1M, some sessions did not log in in at least one run.
+
 ## What this shows
 
 - Throughput matches N² while the server keeps up: 10k at 100 sessions, 90k at 300 sessions.
 - At 1000 sessions on Linux the server delivered 200k msg/s with any thread count, 333k with 4 or more threads,
   and 500k with 8 threads (4 threads lost sessions in one of three runs).
-- No client process passed 63% CPU in the 1000-session runs, so the clients were not the bottleneck.
+- At 1000 sessions on macOS the server delivered 200k msg/s with any thread count, 333k with 2 or more threads,
+  and 500k with 8 threads only.
+- No client process passed 67% CPU in the 1000-session runs, so the clients were not the bottleneck.
 - Overload does not degrade gracefully. A session whose send queue reaches 256 frames is closed
   (`send queue overflow`), and delivered msg/s drops below what a lower load achieved. At 1M offered every thread
   count lost more than half the sessions.
@@ -108,7 +139,6 @@ For comparison, 1 client process at 100k offered (4 threads): 99,463 msg/s, clie
 
 - **Why the limit is where it is.** At 500k with 8 threads the server used about 6 cores of 32. The bottleneck is
   not identified; profiling is the next step.
-- **macOS at 1000 sessions.** Not measured with several client processes yet.
 - **Comparison with other servers.** None was measured.
 
 ## Known issues
