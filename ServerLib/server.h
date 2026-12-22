@@ -86,6 +86,13 @@ private:
 
     server_options options_;
     asio::io_context io_;
+    // accept_loop() and the shutdown handler run here, so they never touch the acceptor or the retry
+    // timer at the same time.
+    //
+    // accept_loop()와 종료 핸들러가 여기서 실행된다. 그래서 acceptor와 재시도 타이머를 동시에 만지는 일이
+    // 없다.
+    asio::strand<asio::io_context::executor_type> accept_strand_;
+    asio::steady_timer accept_retry_;
     asio::ip::tcp::acceptor acceptor_;
     asio::signal_set signals_;
     session_manager manager_;

@@ -151,8 +151,6 @@ With 1 thread at 333k and above, and with 2 threads at 1M, some sessions did not
 
 ## Known issues
 
-- `server::accept_loop` retries a failed accept at once. When the server runs out of descriptors
-  (`too many open files`), it spins and logs the error many times per millisecond.
 - On macOS, several processes connecting at the same instant got `connection reset by peer` for some sessions.
   `netstat -s` showed no listen queue overflow. Starting the processes 0.25 s apart avoids it; the cause is not
   known.

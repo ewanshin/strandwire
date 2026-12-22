@@ -7,6 +7,15 @@
 #include "ServerLib/server_log.h"
 #include "common/error_text.h"
 
+namespace
+{
+
+// pause after a failed accept
+// accept가 실패한 뒤 쉬는 시간
+constexpr std::chrono::milliseconds ACCEPT_RETRY_DELAY{100};
+
+} // namespace
+
 // Construction registers the message handlers but opens nothing: the socket is bound in
 // init_instance(). A msgid collision between two handlers throws here, before any port is taken.
 //
@@ -14,6 +23,8 @@
 // 두 핸들러의 msgid 충돌은 포트를 잡기 전인 여기서 throw한다.
 server::server(server_options options)
     : options_(options),
+      accept_strand_(asio::make_strand(io_)),
+      accept_retry_(io_),
       acceptor_(io_),
       signals_(io_, SIGINT, SIGTERM),
       ctx_{options.sid, options.session_timeout, {}}
@@ -77,7 +88,7 @@ void server::start()
                 stop();
         });
 
-    asio::co_spawn(io_, accept_loop(), asio::detached);
+    asio::co_spawn(accept_strand_, accept_loop(), asio::detached);
 
     // N workers share one io_context. Per-session strands (session.h) keep each session's handlers
     // from running concurrently; the workers only decide which session runs on which thread.
@@ -106,24 +117,25 @@ void server::exit_instance()
     acceptor_.close(ec);
 }
 
-// Request shutdown from any thread. Non-blocking: the work is posted to the io_context so the
-// acceptor and the signal set are only touched on their own executor. Once the acceptor and every
-// session are closed nothing is pending, io_context::run() returns in every worker, and wait()
+// Request shutdown from any thread. Non-blocking: the work is posted to the accept strand, so it
+// cannot run in the middle of accept_loop(). Once the acceptor and every session are closed and the
+// retry timer is cancelled nothing is pending, io_context::run() returns in every worker, and wait()
 // completes. Idempotent through the atomic flag.
 //
-// 어느 스레드에서든 종료를 요청한다. 논블로킹이다. 작업을 io_context에 post하므로 acceptor와
-// signal set은 자기 executor에서만 만진다. acceptor와 모든 세션이 닫히면 대기 중인 것이 없어
-// 모든 워커에서 io_context::run()이 돌아오고 wait()가 끝난다. atomic 플래그로 멱등이다.
+// 어느 스레드에서든 종료를 요청한다. 논블로킹이다. 작업을 accept strand에 post하므로 accept_loop() 중간에
+// 끼어들 수 없다. acceptor와 모든 세션이 닫히고 재시도 타이머가 취소되면 대기 중인 것이 없어 모든 워커에서
+// io_context::run()이 돌아오고 wait()가 끝난다. atomic 플래그로 멱등이다.
 void server::stop()
 {
     if (stopping_.exchange(true))
         return;
-    asio::post(io_,
+    asio::post(accept_strand_,
                [this]
                {
                    std::error_code ec;
                    signals_.cancel(ec);
                    acceptor_.close(ec);
+                   accept_retry_.cancel();
                    manager_.close_all();
                });
 }
@@ -163,15 +175,25 @@ asio::awaitable<void> server::accept_loop()
         std::error_code ec;
         session::socket_type socket =
             co_await acceptor_.async_accept(strand, asio::redirect_error(asio::use_awaitable, ec));
-        if (ec == asio::error::operation_aborted)
-            // acceptor closed by stop(): the loop ends here
-            // stop()이 acceptor를 닫았다. 루프는 여기서 끝난다
+        // stop() closed the acceptor: the loop ends here. A socket accepted just before that is dropped,
+        // because close_all() has already run.
+        //
+        // stop()이 acceptor를 닫았다. 루프는 여기서 끝난다. 그 직전에 accept된 소켓은 버린다.
+        // close_all()이 이미 실행됐기 때문이다.
+        if (!acceptor_.is_open())
             co_return;
         if (ec)
         {
-            // Transient failure (e.g. out of descriptors): log it and keep accepting.
-            // 일시적 실패 (예: 디스크립터 소진). 로그만 남기고 계속 accept한다.
+            // A failure such as running out of descriptors stays until something is freed, so an
+            // immediate retry would spin and flood the log. Wait, then accept again.
+            //
+            // 디스크립터 소진 같은 실패는 무언가 풀릴 때까지 계속된다. 바로 재시도하면 쉬지 않고 돌며
+            // 로그를 쏟아낸다. 기다린 뒤 다시 accept한다.
             server_log.error("accept failed: ", netsys::describe(ec));
+            accept_retry_.expires_after(ACCEPT_RETRY_DELAY);
+            co_await accept_retry_.async_wait(asio::redirect_error(asio::use_awaitable, ec));
+            if (!acceptor_.is_open())
+                co_return;
             continue;
         }
         // Register before start() so a session that closes immediately still finds itself in the map.

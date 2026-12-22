@@ -439,7 +439,10 @@ removes the session from the map. The object is freed once the map and the runni
 - `init_instance()`: open/bind/listen. The port is held and the OS queues connections; nothing is accepted.
 - `start()`: the signal handler, the accept coroutine and the worker threads, then returns immediately.
   Throws `std::logic_error` without `init_instance()`.
-- `stop()`: posts "close the acceptor + close every session" to the io_context. Non-blocking.
+- `stop()`: posts "close the acceptor + cancel the retry timer + close every session" to the accept strand.
+  Non-blocking.
+- The accept loop runs on the same strand as `stop()`. A failed accept is logged and retried after 100 ms, because
+  a failure such as running out of descriptors lasts until something is freed.
 - `wait()`: join.
 - `exit_instance()`: closes the listen socket. After `wait()`, or when `start()` never ran.
 - SIGINT/SIGTERM arrive through `signal_set` and call `stop()`.

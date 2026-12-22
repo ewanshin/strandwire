@@ -426,7 +426,9 @@ DATA에 FAILED로 응답 등.
 - `init_instance()`: open/bind/listen. 포트를 잡고 OS가 연결을 줄 세운다. accept는 하지 않는다.
 - `start()`: 시그널 핸들러, accept 코루틴, 워커 스레드를 띄우고 바로 반환한다.
   `init_instance()` 없이 부르면 `std::logic_error`를 던진다.
-- `stop()`: "acceptor 닫기 + 모든 세션 닫기"를 io_context에 post한다. 막지 않는다.
+- `stop()`: "acceptor 닫기 + 재시도 타이머 취소 + 모든 세션 닫기"를 accept strand에 post한다. 막지 않는다.
+- accept 루프는 `stop()`과 같은 strand에서 돈다. accept가 실패하면 로그를 남기고 100 ms 뒤에 다시 시도한다.
+  디스크립터 소진 같은 실패는 무언가 풀릴 때까지 계속되기 때문이다.
 - `wait()`: join.
 - `exit_instance()`: listen 소켓을 닫는다. `wait()` 뒤에, 또는 `start()`를 부른 적이 없을 때.
 - SIGINT/SIGTERM은 `signal_set`으로 들어와 `stop()`을 부른다.

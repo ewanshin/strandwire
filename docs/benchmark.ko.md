@@ -149,7 +149,5 @@ Linux와 같은 설정: 클라이언트 프로세스 8개, 실행당 20초, 칸�
 
 ## 알려진 문제
 
-- `server::accept_loop`는 실패한 accept를 바로 다시 시도한다. 서버의 디스크립터가 바닥나면
-  (`too many open files`) 쉬지 않고 돌며 밀리초마다 오류를 여러 번 로그에 남긴다.
 - macOS에서 여러 프로세스가 같은 순간에 연결하면 일부 세션이 `connection reset by peer`를 받았다.
   `netstat -s`에는 listen 큐 넘침이 없었다. 프로세스를 0.25초 간격으로 시작하면 피할 수 있다. 원인은 모른다.
