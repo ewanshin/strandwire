@@ -326,7 +326,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 
 ## 기원
 
-- zeliard/EasyGameServer(MIT, 2013)를 줄여 다시 쓴 것. 고지는 `LICENSE` 끝에 있다.
+- zeliard/EasyGameServer(MIT, 2013)를 줄여 다시 쓴 것. 고지는 `NOTICE`에 있다.
 - 2020, 첫 버전: WinSock2 overlapped I/O + APC 서버.
 - 2026-09-17: asio + CMake로 완전히 다시 씀.
 - 2026-09-19: struct memcpy 프로토콜을 LPN 프레이밍 + protobuf로 교체.

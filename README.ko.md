@@ -156,4 +156,4 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 - 2026년: 서버를 asio와 CMake로 처음부터 다시 썼다. 부하 테스트 클라이언트의 동작은 2020년 판을
   이어받았다.
 
-MIT License. `LICENSE` 참고.
+MIT License. `LICENSE` 참고. EasyGameServer 고지는 `NOTICE`에 있다.

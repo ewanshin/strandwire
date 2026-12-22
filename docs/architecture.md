@@ -335,7 +335,7 @@ Cases that must keep receiving while waiting use the timer-based `sleep_for` cor
 
 ## Origin
 
-- A reduced rewrite of zeliard/EasyGameServer (MIT, 2013). The notice is at the end of `LICENSE`.
+- A reduced rewrite of zeliard/EasyGameServer (MIT, 2013). Its notice is in `NOTICE`.
 - 2020, first version: WinSock2 overlapped I/O + APC server.
 - 2026-09-17: complete rewrite on asio + CMake.
 - 2026-09-19: the struct-memcpy protocol replaced by LPN framing + protobuf.

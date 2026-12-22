@@ -157,4 +157,4 @@ Origin and license
 - 2026: the server was rewritten from scratch on asio and CMake. The load-test client's behaviour is inherited
   from the 2020 version.
 
-MIT License. See `LICENSE`.
+MIT License. See `LICENSE`. The EasyGameServer notice is in `NOTICE`.
