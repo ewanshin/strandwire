@@ -29,7 +29,7 @@
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.
   - 그 OS의 서버에 Windows `NetworkClient`와 `DummyClient`로 접속, 한국어 이름과 채팅.
-- GitHub Actions가 공개 `master`로의 push마다 세 OS에서 빌드하고 테스트한다(2026-12-09부터).
+- GitHub Actions가 문서 말고 다른 것이 바뀐 공개 `master` push마다 세 OS에서 빌드하고 테스트한다(2026-12-09부터).
 - 예정된 클라이언트: 순수 C++(있음), Godot, 어쩌면 Unity. Godot/cocos2d-x 클라이언트는 아직 없다.
 
 ## 개요

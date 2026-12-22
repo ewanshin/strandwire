@@ -140,6 +140,8 @@ Adding or removing a source file touches three places (`CMakeLists.txt`, `.vcxpr
 | `macos` | `macos-latest` | Apple clang | latest |
 
 - Triggers: push and pull request to `master` of the public repository, and by hand (`workflow_dispatch`).
+- A push or pull request that changes only `*.md`, `docs/*.svg`, `LICENSE` or `NOTICE` does not start it
+  (`paths-ignore`).
 - Pushing `work` to the private repository does not trigger it.
 - Windows: vswhere finds Visual Studio and `vcvars64.bat` sets up the developer environment the Ninja preset needs.
 - Linux and macOS keep compiler output in ccache between runs. protobuf is most of the build time.

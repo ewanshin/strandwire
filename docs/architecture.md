@@ -29,7 +29,8 @@ Latest tag `v1.0.0` (2026-12-22).
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.
   - A Windows `NetworkClient` and `DummyClient` against that OS's server, with Korean names and chat.
-- GitHub Actions builds and tests all three on every push to the public `master` (since 2026-12-09).
+- GitHub Actions builds and tests all three on every push to the public `master` that changes more than documents
+  (since 2026-12-09).
 - Planned clients: pure C++ (present), Godot, maybe Unity. No Godot/cocos2d-x client yet.
 
 ## Overview

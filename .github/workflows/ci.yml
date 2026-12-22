@@ -4,10 +4,14 @@
 name: CI
 
 on:
+  # A change that touches only documents is not built: no build step or test reads these files.
+  # 문서만 바뀐 변경은 빌드하지 않는다. 어떤 빌드 단계나 테스트도 이 파일들을 읽지 않는다.
   push:
     branches: [master]
+    paths-ignore: ['**.md', 'docs/**.svg', 'LICENSE', 'NOTICE']
   pull_request:
     branches: [master]
+    paths-ignore: ['**.md', 'docs/**.svg', 'LICENSE', 'NOTICE']
   workflow_dispatch:
 
 permissions:

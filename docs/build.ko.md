@@ -140,6 +140,7 @@ protobuf:
 | `macos` | `macos-latest` | Apple clang | latest |
 
 - 트리거: 공개 저장소 `master`로의 push와 pull request, 그리고 수동 실행(`workflow_dispatch`).
+- `*.md`, `docs/*.svg`, `LICENSE`, `NOTICE`만 바뀐 push나 pull request는 실행하지 않는다(`paths-ignore`).
 - 사설 저장소에 `work`를 push해도 돌지 않는다.
 - Windows: vswhere가 Visual Studio를 찾고 `vcvars64.bat`이 Ninja 프리셋에 필요한 개발자 환경을 잡는다.
 - Linux와 macOS는 컴파일 결과를 ccache로 실행 사이에 보관한다. 빌드 시간의 대부분은 protobuf다.
