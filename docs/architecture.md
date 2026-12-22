@@ -25,6 +25,11 @@ Latest tag `v1.0.0` (2026-12-22).
 - Build and tests were verified on all three after these changes: Windows and Linux 2026-10-02, macOS 2026-10-06.
   - Ctrl+C/SIGINT stops the server cleanly on Windows and Linux.
   - macOS returned exit codes 1 (bad config), 0 (clean stop) and 2 (busy port).
+- `v1.0.0` (2026-12-22):
+  - GitHub Actions passed on all three.
+  - Locally on Windows: CMake and the VS solution, `smoke_test` 20 times in a row, `DummyClient` with 100 sessions.
+  - The failed-accept path was checked on Windows only, by injecting the error in a temporary build: the server
+    accepted again after 5 failures, and `stop()` returned while accepts kept failing.
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.
@@ -329,7 +334,7 @@ Hang protection:
 - Client event loops are bounded with `run_for`.
 - CTest timeout 60 s.
 
-Not covered: concurrency load (→ `DummyClient`), the send-queue-over-256 path.
+Not covered: concurrency load (→ `DummyClient`), the send-queue-over-256 path, a failed accept.
 
 Note: session-count polling sleeps the thread inside a coroutine, which stalls the client event loop meanwhile.
 Cases that must keep receiving while waiting use the timer-based `sleep_for` coroutine.

@@ -99,6 +99,9 @@ powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1
 .\build\vs\Debug\bin\smoke_test.exe
 ```
 
+- The script uses the `cmake` on PATH. If `cmake` is not on PATH, run it from "Developer PowerShell for VS 2022".
+- While a built executable is running, linking that configuration fails with `LNK1104` or `LNK1201`. Stop it first.
+
 protobuf:
 
 - The solution does not build protobuf; it links the installed output.

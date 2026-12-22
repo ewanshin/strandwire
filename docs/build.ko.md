@@ -99,6 +99,9 @@ powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1
 .\build\vs\Debug\bin\smoke_test.exe
 ```
 
+- 스크립트는 PATH의 `cmake`를 쓴다. `cmake`가 PATH에 없으면 "Developer PowerShell for VS 2022"에서 실행한다.
+- 빌드한 실행 파일이 떠 있으면 그 구성의 링크가 `LNK1104`나 `LNK1201`로 실패한다. 먼저 끝낸다.
+
 protobuf:
 
 - 솔루션은 protobuf를 빌드하지 않는다. 설치된 결과물을 링크한다.

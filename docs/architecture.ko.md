@@ -25,6 +25,11 @@
 - 이 변경 뒤 세 플랫폼에서 빌드와 테스트를 검증: Windows와 Linux 2026-10-02, macOS 2026-10-06.
   - Windows와 Linux에서 Ctrl+C/SIGINT로 서버가 깨끗하게 멈춘다.
   - macOS에서 종료 코드 1(잘못된 설정), 0(정상 정지), 2(사용 중인 포트)를 확인했다.
+- `v1.0.0`(2026-12-22):
+  - GitHub Actions가 세 OS에서 통과했다.
+  - Windows 로컬: CMake와 VS 솔루션, `smoke_test` 연속 20회, 세션 100개의 `DummyClient`.
+  - accept 실패 경로는 Windows에서만, 임시 빌드에 오류를 주입해 확인했다. 5번 실패한 뒤 다시 accept했고,
+    accept가 계속 실패하는 중에도 `stop()`이 돌아왔다.
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.
@@ -319,7 +324,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 - 클라이언트 이벤트 루프는 `run_for`로 제한한다.
 - CTest 타임아웃 60초.
 
-덮지 않는 것: 동시성 부하(→ `DummyClient`), 송신 큐 256 초과 경로.
+덮지 않는 것: 동시성 부하(→ `DummyClient`), 송신 큐 256 초과 경로, accept 실패.
 
 참고: 세션 수 폴링은 코루틴 안에서 스레드를 재우므로 그동안 클라이언트 이벤트 루프가 멈춘다.
 기다리는 동안 계속 받아야 하는 경우는 타이머 기반 `sleep_for` 코루틴을 쓴다.
