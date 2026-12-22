@@ -4,13 +4,63 @@ strandwire
 English | [한국어](README.ko.md)
 
 [![CI](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml/badge.svg)](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A personal network server/client project.
+A multithreaded TCP chat server and two clients, built on standalone asio and C++20 coroutines.
+It runs on Windows, Linux and macOS.
 
-- Stack: standalone asio 1.38.2 + C++20 coroutines, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+
+- Stack: standalone asio 1.38.2, C++20 coroutines, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+
 - Verified on: Windows (MSVC), Linux (g++ 11), macOS (Apple clang 21)
-- Protocol: LPN framing with a protobuf body. Tunnels (one logical channel per service type),
-  tunnel operations, heartbeats, and a msgid that is the FNV-1a hash of the message name
+- Protocol: length-prefixed framing (LPN) with a protobuf body
+
+Design highlights
+---
+
+**Concurrency**
+
+- One strand per session. Session code holds no locks. The session registry is a map under a mutex.
+- A broadcast takes a snapshot of the sessions, then dispatches to each session's strand.
+  All recipients share one encoded buffer.
+- A session whose send queue exceeds 256 buffers is closed, so a slow reader cannot grow server memory without limit.
+- Closing a session while a write was in flight crashed about one run in five. The fix has a regression test that
+  provokes the race 100 times (`test_close_during_write`).
+
+**Protocol**
+
+- Big-endian, assembled byte by byte. No struct memcpy.
+- Tunnels: one logical channel per server type over a single TCP connection.
+- A msgid is the FNV-1a hash of the protobuf message name. There is no hand-maintained id table.
+- `wire_test` checks the byte examples in `docs/protocol.md` against the implementation.
+- Strings must be valid UTF-8. The server rejects anything else.
+
+**Operation and build**
+
+- Start-up is split into phases. A failure tears down only what came up and returns a distinct exit code.
+  The server accepts nothing until every phase is up.
+- CI builds and tests on Windows, Linux and macOS.
+- The CMake build and the hand-maintained Visual Studio solution are kept in step by a test (`check_vs_sync`).
+
+Performance
+---
+
+1000 sessions, every session in one room. The server sends each chat line to all 1000, so the offered load is
+1000² messages per interval. Linux, server with 8 threads:
+
+| Offered msg/s | Delivered msg/s | Latency p50 | Latency p99 | Sessions still connected |
+|---|---|---|---|---|
+| 100k | 96,409 | 23.8 ms | 67.4 ms | 1000 |
+| 200k | 192,830 | 12.4 ms | 49.4 ms | 1000 |
+| 333k | 320,571 | 10.4 ms | 34.1 ms | 1000 |
+| 500k | 481,660 | 15.5 ms | 41.3 ms | 1000 |
+| 1M | 275,864 | 6.4 ms | 259.1 ms | 468 |
+
+![Delivered vs offered load at 1000 sessions](docs/benchmark-1000-sessions.svg)
+
+- At 1M offered the server is overloaded: send queues overflow and it closes more than half the sessions.
+- Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
+- No comparison with other servers has been made, and the bottleneck is not yet identified.
+
+Method, all thread counts and the macOS results: [`docs/benchmark.md`](docs/benchmark.md).
 
 Components
 ---
@@ -67,6 +117,16 @@ The server's command line names the instance (`--ip`, `--sid`) and its environme
 holds port, threads, timeout and log settings. See `NetworkServer/lobby_config.example.json`. Without a file it
 listens on port 10000. The clients accept `--log-level <level>` and `--log-dir <folder>` (no file log by default).
 
+Status and limitations
+---
+
+This is a personal project. It is not ready for production use.
+
+- No authentication and no encryption. A login is only a name.
+- One process acts as both gateway and lobby. There are no rooms: all logged-in sessions share one chat.
+- On Windows a second server on the same port starts without an error.
+Planned: a Godot client, and a separate gateway process.
+
 Documents
 ---
 
@@ -93,7 +153,8 @@ Dependencies
 Origin and license
 ---
 
-Started in 2020 as a reduced rewrite of zeliard/EasyGameServer (MIT). The server was rewritten
-from scratch in 2026; the load-test client's behaviour is inherited from that version.
+- 2020: a reduced rewrite of zeliard/EasyGameServer (MIT), using WinSock2 overlapped I/O and APC.
+- 2026: the server was rewritten from scratch on asio and CMake. The load-test client's behaviour is inherited
+  from the 2020 version.
 
 MIT License. See `LICENSE`.

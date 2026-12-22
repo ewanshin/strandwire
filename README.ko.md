@@ -4,13 +4,63 @@ strandwire
 [English](README.md) | 한국어
 
 [![CI](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml/badge.svg)](https://github.com/ewanshin/strandwire/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-개인 취미용 네트워크 서버/클라이언트.
+standalone asio와 C++20 코루틴으로 만든 멀티스레드 TCP 채팅 서버와 클라이언트 두 종.
+Windows, Linux, macOS에서 동작한다.
 
-- 구성 요소: standalone asio 1.38.2 + C++20 코루틴, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+
+- 기술 스택: standalone asio 1.38.2, C++20 코루틴, protobuf 3.21.12, spdlog 1.17.0, CMake 3.21+
 - 검증 환경: Windows(MSVC), Linux(g++ 11), macOS(Apple clang 21)
-- 프로토콜: LPN 프레이밍 + protobuf 본문. 터널(서비스 종류별 논리 채널), 터널 동작, 하트비트,
-  메시지 이름의 FNV-1a 해시 msgid
+- 프로토콜: 길이 접두 프레이밍(LPN) + protobuf 본문
+
+설계 하이라이트
+---
+
+**동시성**
+
+- 세션마다 strand 하나. 세션 코드에는 락이 없다. 세션 목록은 mutex로 보호하는 map이다.
+- 방송은 세션 목록의 스냅샷을 뜬 뒤 각 세션의 strand로 dispatch한다.
+  모든 수신자가 인코드한 버퍼 하나를 공유한다.
+- 송신 큐가 256개를 넘는 세션은 끊는다. 느린 수신자 때문에 서버 메모리가 한없이 늘지 않는다.
+- 송신 중에 세션을 닫으면 다섯 번에 한 번꼴로 크래시했다. 수정한 뒤 이 경쟁 조건을 100번 일으키는
+  회귀 테스트를 두었다(`test_close_during_write`).
+
+**프로토콜**
+
+- 빅 엔디언을 바이트 단위로 조립한다. 구조체 memcpy를 쓰지 않는다.
+- 터널: TCP 연결 하나 위에 서버 종류별 논리 채널을 둔다.
+- msgid는 protobuf 메시지 이름의 FNV-1a 해시다. 손으로 관리하는 id 표가 없다.
+- `wire_test`가 `docs/protocol.md`의 바이트 예시를 실제 구현과 대조한다.
+- 문자열은 올바른 UTF-8이어야 한다. 서버는 그 밖의 것을 거부한다.
+
+**운영과 빌드**
+
+- 시작 과정을 단계로 나눈다. 실패하면 올라온 단계만 해체하고 단계별 종료 코드를 돌려준다.
+  모든 단계가 올라오기 전에는 아무것도 accept하지 않는다.
+- CI가 Windows, Linux, macOS에서 빌드하고 테스트한다.
+- CMake 빌드와 직접 관리하는 Visual Studio 솔루션이 어긋나지 않는지 테스트로 확인한다(`check_vs_sync`).
+
+성능
+---
+
+세션 1000개가 모두 한 방에 있다. 서버는 채팅 한 줄을 1000명 모두에게 보내므로, 요청 부하는 주기마다
+메시지 1000²개다. Linux, 서버 스레드 8개:
+
+| 요청 msg/s | 전달 msg/s | 지연 p50 | 지연 p99 | 연결이 남은 세션 |
+|---|---|---|---|---|
+| 100k | 96,409 | 23.8 ms | 67.4 ms | 1000 |
+| 200k | 192,830 | 12.4 ms | 49.4 ms | 1000 |
+| 333k | 320,571 | 10.4 ms | 34.1 ms | 1000 |
+| 500k | 481,660 | 15.5 ms | 41.3 ms | 1000 |
+| 1M | 275,864 | 6.4 ms | 259.1 ms | 468 |
+
+![세션 1000개에서 요청 부하 대비 전달량](docs/benchmark-1000-sessions.svg)
+
+- 요청 1M에서는 서버가 과부하다. 송신 큐가 넘쳐 세션의 절반 넘게 끊는다.
+- 한 대의 PC에서 루프백으로 측정했다: Intel i9-13900HX 노트북, WSL2의 Ubuntu 22.04.
+- 다른 서버와 비교하지 않았고, 병목 지점은 아직 확인하지 않았다.
+
+측정 방법, 전체 스레드 수별 결과, macOS 결과: [`docs/benchmark.ko.md`](docs/benchmark.ko.md).
 
 구성
 ---
@@ -66,21 +116,29 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 설정은 파일에 둔다. `NetworkServer/lobby_config.example.json` 참고. 파일이 없으면 10000번 포트로 뜬다. 클라이언트는
 `--log-level <level>`과 `--log-dir <폴더>`(기본은 파일 로그 없음)를 받는다.
 
+상태와 한계
+---
+
+개인 프로젝트다. 운영 환경에 쓸 수 있는 상태가 아니다.
+
+- 인증과 암호화가 없다. 로그인은 이름만 정한다.
+- 프로세스 하나가 gateway와 lobby를 겸한다. 방이 없고, 로그인한 모든 세션이 채팅 하나를 공유한다.
+- Windows에서는 같은 포트에 두 번째 서버가 오류 없이 뜬다.
+계획: Godot 클라이언트, gateway 프로세스 분리.
+
 문서
 ---
 
-문서는 영어로 쓴다.
-
 | 문서 | 내용 |
 |---|---|
-| `docs/architecture.md` | 프로젝트 구성, 와이어 프로토콜 요약, 스레드 모델, 세션과 서버 생명주기, 테스트 |
-| `docs/build.md` | OS별 빌드(CMake, Visual Studio 솔루션, protobuf)와 실행 파일 사용법 |
-| `docs/startup.md` | 서버 시작, 실패, 정지를 시퀀스 다이어그램으로. 실제 시작 로그 포함 |
-| `docs/protocol.md` | 프로토콜: 바이트 배치, 메시지, 예시, 설계 결정, 변경 가이드 |
-| `docs/benchmark.md` | 부하 측정, 실행 방법, 측정이 보여 주는 것과 보여 주지 못하는 것 |
-| `docs/specs/2026-09-17-asio-cmake-migration-design.md` | asio/CMake 이식 설계와 검토한 대안 |
+| `docs/architecture.ko.md` | 프로젝트 구성, 와이어 프로토콜 요약, 스레드 모델, 세션과 서버 생명주기, 테스트 |
+| `docs/build.ko.md` | OS별 빌드(CMake, Visual Studio 솔루션, protobuf)와 실행 파일 사용법 |
+| `docs/startup.ko.md` | 서버 시작, 실패, 정지를 시퀀스 다이어그램으로. 실제 시작 로그 포함 |
+| `docs/protocol.ko.md` | 프로토콜: 바이트 배치, 메시지, 예시, 설계 결정, 변경 가이드 |
+| `docs/benchmark.ko.md` | 부하 측정, 실행 방법, 측정이 보여 주는 것과 보여 주지 못하는 것 |
+| `docs/specs/2026-09-17-asio-cmake-migration-design.ko.md` | asio/CMake 이식 설계와 검토한 대안 |
 
-모든 문서는 옆에 한국어판(`*.ko.md`)이 있다. 코드 주석은 영어 뒤에 한국어가 따른다.
+모든 문서는 영어판(`*.md`)과 한국어판(`*.ko.md`)이 있다. 코드 주석은 영어 뒤에 한국어가 따른다.
 
 의존성
 ---
@@ -94,7 +152,8 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 출처와 라이선스
 ---
 
-2020년에 zeliard/EasyGameServer(MIT)를 축소해 다시 쓴 것에서 시작했다. 서버는 2026년에 처음부터
-다시 썼고, 부하 테스트 클라이언트의 동작은 그때 것을 이어받았다.
+- 2020년: zeliard/EasyGameServer(MIT)를 축소해 다시 썼다. WinSock2 overlapped I/O와 APC를 썼다.
+- 2026년: 서버를 asio와 CMake로 처음부터 다시 썼다. 부하 테스트 클라이언트의 동작은 2020년 판을
+  이어받았다.
 
 MIT License. `LICENSE` 참고.
