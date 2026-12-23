@@ -43,8 +43,10 @@ struct server_options
     std::chrono::milliseconds session_timeout = lpn::SESSION_TIMEOUT;
 };
 
-// Owns the io_context, acceptor, worker threads, the session registry and the message handlers.
-// io_context, acceptor, 워커 스레드, 세션 레지스트리, 메시지 핸들러를 소유한다.
+// Owns the shards (one io_context per worker thread), the acceptor, the worker threads and the
+// message handlers.
+//
+// 샤드들(워커 스레드마다 io_context 하나), acceptor, 워커 스레드, 메시지 핸들러를 소유한다.
 class server
 {
 public:
@@ -91,24 +93,34 @@ public:
     }
 
 private:
+    using work_guard = asio::executor_work_guard<asio::io_context::executor_type>;
+
     asio::awaitable<void> accept_loop();
 
     server_options options_;
-    asio::io_context io_;
-    // accept_loop() and the shutdown handler run here, so they never touch the acceptor or the retry
-    // timer at the same time.
+    // Declared before everything that runs on its io_contexts, so it is destroyed after them.
+    // Shard 0 also runs accept_loop() and the shutdown handler: one thread, so they never touch the
+    // acceptor or the retry timer at the same time.
     //
-    // accept_loop()와 종료 핸들러가 여기서 실행된다. 그래서 acceptor와 재시도 타이머를 동시에 만지는 일이
-    // 없다.
-    asio::strand<asio::io_context::executor_type> accept_strand_;
+    // 그 io_context 위에서 도는 모든 것보다 먼저 선언한다. 그래서 그것들보다 나중에 파괴된다.
+    // 샤드 0은 accept_loop()와 종료 핸들러도 돌린다. 스레드가 하나라서 acceptor와 재시도 타이머를
+    // 동시에 만지는 일이 없다.
+    session_manager manager_;
     asio::steady_timer accept_retry_;
     asio::ip::tcp::acceptor acceptor_;
     asio::signal_set signals_;
-    session_manager manager_;
     server_context ctx_;
+    // Keep each shard's io_context running while it has no session. Created by start(); released by
+    // the shutdown handler on shard 0.
+    //
+    // 세션이 없는 동안에도 각 샤드의 io_context가 돌게 한다. start()가 만들고 샤드 0의 종료 핸들러가 놓는다.
+    std::vector<work_guard> guards_;
     std::vector<std::thread> threads_;
     std::atomic<bool> stopping_{false};
-    // connections closed for exceeding max_sessions; touched only on the accept strand
-    // max_sessions를 넘어 닫은 연결 수. accept strand에서만 만진다
+    // connections closed for exceeding max_sessions; touched only on shard 0
+    // max_sessions를 넘어 닫은 연결 수. 샤드 0에서만 만진다
     std::uint64_t rejected_ = 0;
+    // round-robin position for the next accepted session; touched only on shard 0
+    // 다음에 accept할 세션의 라운드 로빈 위치. 샤드 0에서만 만진다
+    std::size_t next_shard_ = 0;
 };

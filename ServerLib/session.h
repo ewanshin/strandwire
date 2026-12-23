@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 #include <asio.hpp>
 #include <google/protobuf/message.h>
@@ -21,6 +23,7 @@
 
 class session;
 class session_manager;
+class shard;
 
 // What every session needs to know about the server it belongs to. Owned by `server`.
 // 모든 세션이 자신이 속한 서버에 대해 알아야 하는 것. `server`가 소유한다.
@@ -35,18 +38,19 @@ struct server_context
     lpn::message_dispatcher<session> lobby; // handlers for the LOBBY tunnel / LOBBY 터널의 핸들러
 };
 
-// One TCP connection. Every member is touched only on strand().
+// One TCP connection. It lives on one shard (home()) for its whole life, and every member is
+// touched only on that shard's thread.
 // The server plays gateway and backend in one process, so the session also keeps the
 // per-connection tunnel table a separate gateway would keep.
 //
-// TCP 연결 하나. 모든 멤버는 strand()에서만 만진다.
+// TCP 연결 하나. 평생 샤드 하나(home())에 살고, 모든 멤버는 그 샤드의 스레드에서만 만진다.
 // 서버가 한 프로세스에서 게이트웨이와 백엔드를 겸하므로, 별도 게이트웨이가 가질 연결별
 // 터널 표도 세션이 가진다.
 class session : public std::enable_shared_from_this<session>
 {
 public:
-    using strand_type = asio::strand<asio::io_context::executor_type>;
-    using socket_type = asio::basic_stream_socket<asio::ip::tcp, strand_type>;
+    using executor_type = asio::io_context::executor_type;
+    using socket_type = asio::basic_stream_socket<asio::ip::tcp, executor_type>;
 
     static constexpr std::size_t MAX_SEND_QUEUE = 256;
     // Most frames one async_write takes from the queue. 64 is the most buffers asio passes to one
@@ -56,28 +60,39 @@ public:
     // 최대 버퍼 수이므로, 더 크게 잡아도 어차피 나뉜다.
     static constexpr std::size_t MAX_WRITE_BATCH = 64;
 
-    session(socket_type socket, session_manager& manager, const server_context& ctx);
+    // socket must already run on home's io_context
+    // socket은 이미 home의 io_context 위에 있어야 한다
+    session(socket_type socket, session_manager& manager, shard& home, const server_context& ctx);
 
-    // Spawns the receive loop and the timeout watchdog. Call once after the manager registered it.
-    // 수신 루프와 타임아웃 워치독을 띄운다. 매니저가 등록한 뒤 한 번만 호출한다.
+    // Spawns the receive loop and the timeout watchdog. Call once, on the shard, after it registered it.
+    // 수신 루프와 타임아웃 워치독을 띄운다. 샤드가 등록한 뒤 샤드에서 한 번만 호출한다.
     void start();
 
-    // Strand only. Queues an encoded packet; disconnects on queue overflow.
-    // strand 전용. 인코딩된 패킷을 큐에 넣는다. 큐가 넘치면 연결을 끊는다.
+    // Shard thread only. Queues an encoded packet for the shard's next flush; disconnects on queue overflow.
+    // 샤드 스레드 전용. 인코딩된 패킷을 샤드의 다음 flush를 위해 큐에 넣는다. 큐가 넘치면 연결을 끊는다.
     void send(lpn::shared_buffer buf);
-    // Strand only. Encodes and queues one frame.
-    // strand 전용. 프레임 하나를 인코딩해 큐에 넣는다.
+    // Shard thread only. Encodes and queues one frame.
+    // 샤드 스레드 전용. 프레임 하나를 인코딩해 큐에 넣는다.
     void send_frame(const lpn::frame& f);
-    // Strand only. Sends msg as DATA on an open tunnel. Returns false if the tunnel is closed.
-    // strand 전용. 열린 터널로 msg를 DATA로 보낸다. 터널이 닫혀 있으면 false를 돌려준다.
+    // Shard thread only. Sends msg as DATA on an open tunnel. Returns false if the tunnel is closed.
+    // 샤드 스레드 전용. 열린 터널로 msg를 DATA로 보낸다. 터널이 닫혀 있으면 false를 돌려준다.
     bool send_message(lpn::tunnel t, const google::protobuf::Message& msg);
-    // Strand only. Idempotent.
-    // strand 전용. 멱등이다.
+    // Shard thread only. Idempotent.
+    // 샤드 스레드 전용. 멱등이다.
     void close(std::string_view reason);
+    // Shard thread only, called by shard::flush(): starts writing what is queued.
+    // 샤드 스레드 전용, shard::flush()가 부른다: 큐에 쌓인 것을 쓰기 시작한다.
+    void flush();
 
-    strand_type strand()
+    // the executor of home()'s io_context
+    // home()의 io_context의 executor
+    executor_type executor()
     {
         return socket_.get_executor();
+    }
+    shard& home() noexcept
+    {
+        return home_;
     }
     std::uint32_t id() const noexcept
     {
@@ -116,12 +131,12 @@ private:
     // receive loop: read_frame -> on_frame until closed
     // 수신 루프: 닫힐 때까지 read_frame -> on_frame
     asio::awaitable<void> run();
-    // send loop for the whole session: drains send_queue_, up to MAX_WRITE_BATCH frames per
-    // async_write, and waits on write_signal_ while it is empty
-    //
-    // 세션 내내 도는 송신 루프: send_queue_를 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 비우고,
-    // 비어 있는 동안 write_signal_을 기다린다
-    asio::awaitable<void> write_loop();
+    // writes up to MAX_WRITE_BATCH queued frames in one async_write; no write may be in flight
+    // 큐의 프레임을 async_write 한 번에 최대 MAX_WRITE_BATCH개 쓴다. 진행 중인 쓰기가 없어야 한다
+    void start_write();
+    // completion of start_write(): closes on error, else writes what was queued meanwhile
+    // start_write()의 완료: 오류면 닫고, 아니면 그 사이에 쌓인 것을 쓴다
+    void on_write(std::error_code ec);
     // closes the session after session_timeout without input
     // session_timeout 동안 입력이 없으면 세션을 닫는다
     asio::awaitable<void> watchdog();
@@ -132,12 +147,15 @@ private:
     void on_disconnect(std::uint8_t tunnel_id, std::uint64_t server_sid);
     void on_data(const lpn::frame& f);
 
-    // its executor is this session's strand
-    // executor가 이 세션의 strand이다
+    // its executor is home_'s io_context
+    // executor가 home_의 io_context이다
     socket_type socket_;
-    // registry; only touched through its thread-safe methods
-    // 레지스트리. 스레드 안전한 메서드로만 만진다
+    // shards and shared counters; only touched through its thread-safe methods
+    // 샤드들과 공유 카운터. 스레드 안전한 메서드로만 만진다
     session_manager& manager_;
+    // the shard this session lives on
+    // 이 세션이 사는 샤드
+    shard& home_;
     // shared, read-only server settings and handler table
     // 공유하는 읽기 전용 서버 설정과 핸들러 표
     const server_context& ctx_;
@@ -160,10 +178,17 @@ private:
     // drives watchdog(); cancelled by close()
     // watchdog()을 움직인다. close()가 취소한다
     asio::steady_timer watchdog_timer_;
-    // never expires; send() and close() cancel it to wake write_loop()
-    // 만료되지 않는다. send()와 close()가 취소해 write_loop()를 깨운다
-    asio::steady_timer write_signal_;
-    // encoded packets waiting for write_loop
-    // write_loop를 기다리는 인코딩된 패킷
+    // encoded packets waiting for the next write
+    // 다음 쓰기를 기다리는 인코딩된 패킷
     std::deque<lpn::shared_buffer> send_queue_;
+    // an async_write is in flight
+    // async_write가 진행 중이다
+    bool writing_ = false;
+    // on the shard's flush list
+    // 샤드의 flush 목록에 있다
+    bool flush_pending_ = false;
+    // the frames in flight, owned until the write completes, and the views into them
+    // 전송 중인 프레임. 쓰기가 끝날 때까지 소유한다. 그리고 그 안을 가리키는 뷰
+    std::vector<lpn::shared_buffer> batch_;
+    std::vector<asio::const_buffer> views_;
 };

@@ -1,5 +1,6 @@
 add_library(ServerLib STATIC
     session_manager.cpp
+    shard.cpp
     session.cpp
     lobby_service.cpp
     server.cpp

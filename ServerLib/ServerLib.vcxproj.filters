@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="session_manager.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="shard.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="session.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="lobby_service.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="server.cpp"><Filter>Source Files</Filter></ClCompile>
@@ -24,6 +25,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="session_manager.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="shard.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="session.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="lobby_service.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="server.h"><Filter>Header Files</Filter></ClInclude>

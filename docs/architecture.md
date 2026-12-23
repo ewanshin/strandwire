@@ -139,8 +139,9 @@ All server logic. Server features are almost always changed here. Details in "Ar
 - `server_config` - configuration: identity from the command line, environment from the JSON file, validation,
   `describe()`.
 - `server` - acceptor, worker threads, start/stop, `server_options`.
-- `session` - one connection: strand, receive/send coroutines, send queue, tunnel table, timeout watchdog.
-- `session_manager` - session registry, per-tunnel broadcast, id allocation.
+- `shard` - one worker thread's `io_context` and the sessions on it: local broadcast, write flush.
+- `session` - one connection: receive coroutine, send queue and writes, tunnel table, timeout watchdog.
+- `session_manager` - the shards, per-tunnel broadcast, session count, id allocation.
 - `lobby_service` - message handlers of the LOBBY tunnel.
 
 It is a library so that `smoke_test` can run the server in the same process. Consumers: `NetworkServer` and `smoke_test`.
@@ -412,19 +413,24 @@ logging unknown msgids, answering DATA on a closed tunnel with FAILED, and so on
 
 ### Server thread model
 
-- One `io_context` run by `threads` workers (environment file).
-- One strand per session; the socket uses that strand as its executor. Session members are touched only on the strand.
-  There are no locks inside a session.
-- `session_manager` is one map under a mutex. No session method is called while holding the lock.
-- Broadcast: take a snapshot, then `asio::dispatch(strand, ...)` per session. Only sessions with that tunnel open receive it.
-  One encoded packet (`shared_buffer`) is shared by every recipient.
-- Anything that touches a session from another thread must dispatch the same way.
+- `threads` (environment file) shards. A shard is one `io_context` run by exactly one worker thread, plus the
+  sessions on it (`ServerLib/shard.h`).
+- Each accepted socket goes to the next shard in turn and stays there. Session members are touched only on that
+  shard's thread, so a session needs no strand and holds no lock.
+- The shard's session map is touched only on its thread. The session count and the id counters are atomics.
+  The server code holds no mutex; asio still locks internally for a post from another thread.
+- Broadcast: one `asio::post` per shard, not per session. The shard then calls `send()` on each of its sessions
+  that has the tunnel open. One encoded packet (`shared_buffer`) is shared by every recipient.
+- Anything that touches a session from another thread must post to its shard the same way.
+- Cost: no work stealing. A busy shard cannot hand sessions to an idle thread, so a slow handler delays every
+  session on its shard.
 
 ### Session lifecycle (`ServerLib/session.cpp`)
 
-1. accept → `make_shared<session>` → `manager.add` → `start()`.
-2. `start()` launches the `run()` (receive loop), `write_loop()` (send loop) and `watchdog()` (timeout) coroutines
-   on the strand. All three live until `close()`.
+1. accept onto the next shard → `make_shared<session>` → `manager.add` (counts it, then posts to the shard:
+   register in the shard's map → `start()`).
+2. `start()` launches the `run()` (receive loop) and `watchdog()` (timeout) coroutines on the shard.
+   Both live until `close()`. Sending is not a coroutine (see below).
 3. `run()` repeats `read_frame` → `on_frame`. I/O errors and `protocol_error` converge on `close(reason)`.
 
 A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). A separate gateway would own this table.
@@ -439,21 +445,27 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 
 **Send-queue rules:**
 
-- `send()` enqueues and wakes `write_loop` by cancelling `write_signal_`, a timer that never expires.
+- `send()` enqueues and, when no write is in flight, puts the session on its shard's flush list once.
   Over 256 queued buffers closes the connection.
-- `write_loop` waits on that timer while the queue is empty. Spawning a new loop each time the queue had emptied
-  cost 21% of server CPU at 1000 sessions.
-- The write uses `bind_immediate_executor(strand())`: a write that finishes inside the call resumes the loop on
-  its strand instead of posting the completion and waking another worker thread.
-- `write_loop` sends up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per frame made
-  `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
-- `write_loop` **pops the buffers before awaiting** so the coroutine owns them, because `close()` may clear the queue mid-write.
-- Popping after the await touched an empty deque and crashed about one run in five.
+- The shard posts one `flush()` to its own `io_context`. It runs after the handlers already queued, so the
+  broadcasts that arrived together go out together. A post to its own thread wakes no other thread.
+- `flush()` calls `start_write()`: up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per
+  frame made `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
+- `on_write()` closes on error, otherwise writes what was queued meanwhile at once.
+- The write uses `bind_immediate_executor(executor())`: a write that finishes inside the call completes there
+  instead of posting. Recursion ends within 256 / 64 writes.
+- Do not write inside `send()`. Tried: the sending thread then wrote to every recipient itself, one frame per
+  write, and throughput halved.
+- **`batch_` owns the bytes in flight**, because `close()` may clear the queue mid-write.
+- A send coroutine that popped after its await touched an empty deque and crashed about one run in five.
   The regression test is `test_close_during_write` in `smoke_test`.
-- Never assume a container's state across a co_await.
+- Never assume a container's state across a co_await or an async completion.
+- `shard::broadcast_local()` may close a session (queue overflow) while it walks the map, so `shard::remove()`
+  defers the erase until the loop ends.
 
 `close()` is idempotent: cancels the watchdog timer, closes the socket, clears the queue and the tunnel table,
-removes the session from the map. The object is freed once the map and the running coroutines drop their references.
+removes the session from its shard's map. The object is freed once the map, the running coroutines and a write in
+flight drop their references.
 
 ### Server start/stop (`ServerLib/server.cpp`)
 
@@ -471,10 +483,12 @@ removes the session from the map. The object is freed once the map and the runni
   accept; the log shows the first and then every 1000th.
 - `start()`: the signal handler, the accept coroutine and the worker threads, then returns immediately.
   Throws `std::logic_error` without `init_instance()`.
-- `stop()`: posts "close the acceptor + cancel the retry timer + close every session" to the accept strand.
-  Non-blocking.
-- The accept loop runs on the same strand as `stop()`. A failed accept is logged and retried after 100 ms, because
-  a failure such as running out of descriptors lasts until something is freed.
+- `stop()`: posts "close the acceptor + cancel the retry timer + close every session + release the work guards"
+  to shard 0. Non-blocking.
+- The accept loop and the signal handler run on shard 0 too, so they never run at the same time as `stop()`.
+  A failed accept is logged and retried after 100 ms, because a failure such as running out of descriptors lasts
+  until something is freed.
+- Each shard's `io_context` holds a work guard from `start()` to `stop()`, so a shard with no sessions keeps running.
 - `wait()`: join.
 - `exit_instance()`: closes the listen socket. After `wait()`, or when `start()` never ran.
 - SIGINT/SIGTERM arrive through `signal_set` and call `stop()`.

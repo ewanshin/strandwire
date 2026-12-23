@@ -13,7 +13,7 @@ sequenceDiagram
     participant A as server_app
     participant L as server_log
     participant S as server
-    participant IO as io_context workers
+    participant IO as shard workers
     participant OS as OS kernel
 
     M->>M: console::init_utf8_output()
@@ -47,7 +47,7 @@ sequenceDiagram
     A->>S: phase 6 serve: start()
     S->>IO: signals_.async_wait(SIGINT, SIGTERM)
     S->>IO: co_spawn(accept_loop)
-    S->>IO: N worker threads run io_.run()
+    S->>IO: one worker thread per shard runs its io_context
     IO->>OS: async_accept, queued connections first
     A-->>M: true, server ready
     end
@@ -81,7 +81,7 @@ sequenceDiagram
     participant M as main()
     participant A as server_app
     participant S as server
-    participant IO as io_context workers
+    participant IO as shard workers
 
     alt ESC on the console
         M->>A: stop()
@@ -89,8 +89,8 @@ sequenceDiagram
     else Ctrl+C or SIGTERM
         IO->>S: signal_set completion: stop()
     end
-    S->>IO: post: close the acceptor, close_all()
-    IO-->>S: no work left, every io_.run() returns
+    S->>IO: post to shard 0: close the acceptor, close_all(), release work guards
+    IO-->>S: no work left, every shard's run() returns
     S-->>A: wait() returns
     A-->>M: app.wait() returns
     M->>A: exit_instance()

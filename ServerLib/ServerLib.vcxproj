@@ -27,6 +27,7 @@
   </ImportGroup>
   <ItemGroup>
     <ClCompile Include="session_manager.cpp" />
+    <ClCompile Include="shard.cpp" />
     <ClCompile Include="session.cpp" />
     <ClCompile Include="lobby_service.cpp" />
     <ClCompile Include="server.cpp" />
@@ -35,6 +36,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="session_manager.h" />
+    <ClInclude Include="shard.h" />
     <ClInclude Include="session.h" />
     <ClInclude Include="lobby_service.h" />
     <ClInclude Include="server.h" />

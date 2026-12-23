@@ -18,8 +18,8 @@ Design highlights
 
 **Concurrency**
 
-- One strand per session. Session code holds no locks. The session registry is a map under a mutex.
-- A broadcast takes a snapshot of the sessions, then dispatches to each session's strand.
+- One shard per worker thread: its own `io_context` and its own sessions. Session code needs no strand and no lock.
+- A broadcast is one post per shard. Each shard queues the packet on its sessions and writes them in one flush.
   All recipients share one encoded buffer.
 - A session whose send queue exceeds 256 buffers is closed, so a slow reader cannot grow server memory without limit.
 - Closing a session while a write was in flight crashed about one run in five. The fix has a regression test that
@@ -69,7 +69,7 @@ Components
 |---|---|
 | `LogLib` | Wrapper around spdlog's asynchronous logger |
 | `ProtoLib` | `.proto` files and generated code |
-| `ServerLib` | Server logic (asio, strand-based multithreading) |
+| `ServerLib` | Server logic (asio, one `io_context` per thread) |
 | `NetworkServer` | Server executable |
 | `NetworkClient` | Interactive console client |
 | `DummyClient` | Load-test client |

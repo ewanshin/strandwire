@@ -134,8 +134,9 @@ spdlog 비동기 로거의 래퍼 `nslog::logger`.
 - `server_app` - 프로세스를 단계로: config -> logger -> connections -> assets -> listen -> serve. 역순 해체.
 - `server_config` - 설정: 명령줄의 정체성, JSON 파일의 환경, 검증, `describe()`.
 - `server` - acceptor, 워커 스레드, start/stop, `server_options`.
-- `session` - 연결 하나: strand, 수신/송신 코루틴, 송신 큐, 터널 표, 타임아웃 워치독.
-- `session_manager` - 세션 목록, 터널별 브로드캐스트, id 할당.
+- `shard` - 워커 스레드 하나의 `io_context`와 그 위의 세션들: 샤드 안 브로드캐스트, 쓰기 flush.
+- `session` - 연결 하나: 수신 코루틴, 송신 큐와 쓰기, 터널 표, 타임아웃 워치독.
+- `session_manager` - 샤드들, 터널별 브로드캐스트, 세션 수, id 할당.
 - `lobby_service` - LOBBY 터널의 메시지 핸들러.
 
 `smoke_test`가 같은 프로세스에서 서버를 돌릴 수 있도록 라이브러리로 두었다. 사용하는 쪽: `NetworkServer`와 `smoke_test`.
@@ -397,19 +398,24 @@ DATA에 FAILED로 응답 등.
 
 ### 서버 스레드 모델
 
-- `io_context` 하나를 `threads`개(환경 파일)의 워커가 돌린다.
-- 세션마다 strand 하나. 소켓은 그 strand를 executor로 쓴다. 세션 멤버는 strand 위에서만 건드린다.
-  세션 안에는 락이 없다.
-- `session_manager`는 mutex 아래의 map 하나다. 락을 잡은 채로 세션 메서드를 부르지 않는다.
-- 브로드캐스트: 스냅샷을 뜬 뒤 세션마다 `asio::dispatch(strand, ...)`. 그 터널이 열린 세션만 받는다.
-  인코딩된 패킷 하나(`shared_buffer`)를 모든 수신자가 공유한다.
-- 다른 스레드에서 세션을 건드리는 것은 모두 같은 방식으로 dispatch해야 한다.
+- 샤드 `threads`개(환경 파일). 샤드는 워커 스레드 하나만 돌리는 `io_context` 하나와 그 위의 세션들이다
+  (`ServerLib/shard.h`).
+- accept된 소켓은 차례대로 다음 샤드로 가서 거기 머문다. 세션 멤버는 그 샤드의 스레드에서만 건드리므로
+  세션에는 strand도 락도 없다.
+- 샤드의 세션 map은 그 스레드에서만 만진다. 세션 수와 id 카운터는 atomic이다.
+  서버 코드에는 mutex가 없다. 다른 스레드에서 post하면 asio가 내부에서 락을 잡는다.
+- 브로드캐스트: 세션마다가 아니라 샤드마다 `asio::post` 하나. 그다음 샤드가 그 터널이 열린 자기 세션마다
+  `send()`를 부른다. 인코딩된 패킷 하나(`shared_buffer`)를 모든 수신자가 공유한다.
+- 다른 스레드에서 세션을 건드리는 것은 모두 같은 방식으로 그 샤드에 post해야 한다.
+- 대가: 작업 훔치기가 없다. 바쁜 샤드는 한가한 스레드에 세션을 넘길 수 없으므로, 느린 핸들러는 그 샤드의
+  모든 세션을 늦춘다.
 
 ### 세션 생명주기 (`ServerLib/session.cpp`)
 
-1. accept → `make_shared<session>` → `manager.add` → `start()`.
-2. `start()`가 strand 위에서 `run()`(수신 루프), `write_loop()`(송신 루프), `watchdog()`(타임아웃) 코루틴을
-   띄운다. 셋 다 `close()`까지 산다.
+1. 다음 샤드로 accept → `make_shared<session>` → `manager.add` (세고, 샤드에 post: 샤드의 map에 등록 →
+   `start()`).
+2. `start()`가 샤드 위에서 `run()`(수신 루프)과 `watchdog()`(타임아웃) 코루틴을 띄운다.
+   둘 다 `close()`까지 산다. 송신은 코루틴이 아니다(아래).
 3. `run()`은 `read_frame` → `on_frame`을 반복한다. I/O 오류와 `protocol_error`는 `close(reason)`으로 모인다.
 
 세션은 터널 표(`터널 id → 바인딩된 sid`, 크기 32, 0 = 닫힘)를 가진다. 게이트웨이를 분리하면 그쪽이 이 표를 갖는다.
@@ -424,21 +430,26 @@ DATA에 FAILED로 응답 등.
 
 **송신 큐 규칙:**
 
-- `send()`는 큐에 넣고, 만료되지 않는 타이머 `write_signal_`을 취소해 `write_loop`를 깨운다.
+- `send()`는 큐에 넣고, 진행 중인 쓰기가 없으면 세션을 샤드의 flush 목록에 한 번 올린다.
   큐에 256개가 넘게 쌓이면 연결을 닫는다.
-- `write_loop`는 큐가 비어 있는 동안 그 타이머를 기다린다. 큐가 빌 때마다 루프를 새로 띄우면 세션 1000개에서
-  서버 CPU의 21%가 들었다.
-- 쓰기는 `bind_immediate_executor(strand())`를 쓴다. 호출 안에서 끝난 쓰기는 완료를 post해 다른 워커 스레드를
-  깨우는 대신 자기 strand에서 루프를 이어 실행한다.
-- `write_loop`는 큐에 쌓인 버퍼를 `async_write` 한 번에 최대 `MAX_WRITE_BATCH`(64)개씩 보낸다. 프레임마다 쓰기
-  한 번이면 세션 1000개에서 `send()`가 서버 CPU의 48%였다. 전송 중인 버퍼는 256에 세지 않는다.
-- `write_loop`는 **await 전에 버퍼를 pop**해 코루틴이 소유하게 한다. `close()`가 전송 중에 큐를 비울 수 있어서다.
-- await 뒤에 pop하면 빈 deque를 건드려 다섯 번에 한 번꼴로 크래시했다.
+- 샤드는 자기 `io_context`에 `flush()`를 하나 post한다. 이미 쌓인 핸들러들 뒤에 실행되므로, 함께 도착한
+  브로드캐스트는 함께 나간다. 자기 스레드로의 post는 다른 스레드를 깨우지 않는다.
+- `flush()`는 `start_write()`를 부른다: 큐의 버퍼를 `async_write` 한 번에 최대 `MAX_WRITE_BATCH`(64)개. 프레임마다
+  쓰기 한 번이면 세션 1000개에서 `send()`가 서버 CPU의 48%였다. 전송 중인 버퍼는 256에 세지 않는다.
+- `on_write()`는 오류면 닫고, 아니면 그 사이에 쌓인 것을 바로 쓴다.
+- 쓰기는 `bind_immediate_executor(executor())`를 쓴다. 호출 안에서 끝난 쓰기는 post하지 않고 그 자리에서
+  완료된다. 재귀는 256 / 64번 쓰기 안에 끝난다.
+- `send()` 안에서 쓰지 않는다. 시도해 보니 보낸 스레드가 모든 수신자에게 직접, 쓰기 한 번에 프레임 하나씩
+  썼고 처리량이 절반이 됐다.
+- **전송 중인 바이트는 `batch_`가 소유한다.** `close()`가 전송 중에 큐를 비울 수 있어서다.
+- await 뒤에 pop하던 송신 코루틴은 빈 deque를 건드려 다섯 번에 한 번꼴로 크래시했다.
   회귀 테스트는 `smoke_test`의 `test_close_during_write`.
-- co_await를 사이에 두고 컨테이너 상태를 가정하지 않는다.
+- co_await나 비동기 완료를 사이에 두고 컨테이너 상태를 가정하지 않는다.
+- `shard::broadcast_local()`은 map을 도는 동안 세션을 닫을 수 있다(큐 넘침). 그래서 `shard::remove()`는 루프가
+  끝날 때까지 지우기를 미룬다.
 
-`close()`는 멱등이다: 워치독 타이머를 취소하고, 소켓을 닫고, 큐와 터널 표를 비우고, map에서 세션을 뺀다. map과
-돌고 있던 코루틴이 참조를 놓으면 객체가 해제된다.
+`close()`는 멱등이다: 워치독 타이머를 취소하고, 소켓을 닫고, 큐와 터널 표를 비우고, 샤드의 map에서 세션을 뺀다.
+map, 돌고 있던 코루틴, 진행 중인 쓰기가 참조를 놓으면 객체가 해제된다.
 
 ### 서버 시작/정지 (`ServerLib/server.cpp`)
 
@@ -456,9 +467,12 @@ DATA에 FAILED로 응답 등.
   닫는다. 로그에는 첫 번째와 이후 1000번째마다 남는다.
 - `start()`: 시그널 핸들러, accept 코루틴, 워커 스레드를 띄우고 바로 반환한다.
   `init_instance()` 없이 부르면 `std::logic_error`를 던진다.
-- `stop()`: "acceptor 닫기 + 재시도 타이머 취소 + 모든 세션 닫기"를 accept strand에 post한다. 막지 않는다.
-- accept 루프는 `stop()`과 같은 strand에서 돈다. accept가 실패하면 로그를 남기고 100 ms 뒤에 다시 시도한다.
-  디스크립터 소진 같은 실패는 무언가 풀릴 때까지 계속되기 때문이다.
+- `stop()`: "acceptor 닫기 + 재시도 타이머 취소 + 모든 세션 닫기 + work guard 놓기"를 샤드 0에 post한다.
+  막지 않는다.
+- accept 루프와 시그널 핸들러도 샤드 0에서 돌므로 `stop()`과 동시에 실행되지 않는다.
+  accept가 실패하면 로그를 남기고 100 ms 뒤에 다시 시도한다. 디스크립터 소진 같은 실패는 무언가 풀릴 때까지
+  계속되기 때문이다.
+- 각 샤드의 `io_context`는 `start()`부터 `stop()`까지 work guard를 쥔다. 그래서 세션이 없는 샤드도 계속 돈다.
 - `wait()`: join.
 - `exit_instance()`: listen 소켓을 닫는다. `wait()` 뒤에, 또는 `start()`를 부른 적이 없을 때.
 - SIGINT/SIGTERM은 `signal_set`으로 들어와 `stop()`을 부른다.

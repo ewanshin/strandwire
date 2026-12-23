@@ -18,8 +18,8 @@ Windows, Linux, macOS에서 동작한다.
 
 **동시성**
 
-- 세션마다 strand 하나. 세션 코드에는 락이 없다. 세션 목록은 mutex로 보호하는 map이다.
-- 채팅을 모든 세션에 보낼 때는 세션 목록의 스냅샷을 뜬 뒤, 전송 작업을 각 세션의 strand에 dispatch한다.
+- 워커 스레드마다 샤드 하나: 자기 `io_context`와 자기 세션들. 세션 코드에는 strand도 락도 필요 없다.
+- 채팅을 모든 세션에 보낼 때는 샤드마다 post 하나. 각 샤드가 자기 세션들의 큐에 넣고 flush 한 번에 쓴다.
   메시지는 한 번만 인코드하고, 모든 수신자가 그 버퍼를 공유한다.
 - 송신 큐가 256개를 넘는 세션은 끊는다. 느린 수신자 때문에 서버 메모리가 한없이 늘지 않는다.
 - 송신 중에 세션을 닫으면 다섯 번에 한 번꼴로 크래시했다. 수정한 뒤 이 경쟁 조건을 100번 일으키는
@@ -69,7 +69,7 @@ Windows, Linux, macOS에서 동작한다.
 |---|---|
 | `LogLib` | spdlog 비동기 로거를 감싼 로거 |
 | `ProtoLib` | `.proto`와 생성 코드 |
-| `ServerLib` | 서버 로직 (asio, strand 기반 멀티 스레드) |
+| `ServerLib` | 서버 로직 (asio, 스레드마다 `io_context` 하나) |
 | `NetworkServer` | 서버 실행 파일 |
 | `NetworkClient` | 대화형 콘솔 클라이언트 |
 | `DummyClient` | 부하 클라이언트 |

@@ -28,10 +28,10 @@ constexpr long long FD_RESERVE = 64;
 // 두 핸들러의 msgid 충돌은 포트를 잡기 전인 여기서 throw한다.
 server::server(server_options options)
     : options_(options),
-      accept_strand_(asio::make_strand(io_)),
-      accept_retry_(io_),
-      acceptor_(io_),
-      signals_(io_, SIGINT, SIGTERM),
+      manager_(std::max(1u, options.threads)),
+      accept_retry_(manager_.shard_at(0).io()),
+      acceptor_(manager_.shard_at(0).io()),
+      signals_(manager_.shard_at(0).io(), SIGINT, SIGTERM),
       ctx_{options.sid, options.session_timeout, {}}
 {
     options_.threads = std::max(1u, options_.threads);
@@ -40,7 +40,7 @@ server::server(server_options options)
     register_lobby_handlers(ctx_.lobby);
 }
 
-// Destroying a running server stops it first so the worker threads never outlive the io_context
+// Destroying a running server stops it first so the worker threads never outlive the io_contexts
 // they run on. All three calls are no-ops if they already happened.
 //
 // 실행 중인 서버를 파괴하면 먼저 멈춘다. 그래서 워커 스레드가 자신이 도는 io_context보다 오래
@@ -97,20 +97,20 @@ void server::init_instance()
     server_log.info("listening on ", options_.ip, ":", port(), ", not accepting yet");
 }
 
-// Launch everything that runs on the io_context: the signal handler, the accept loop and the
-// worker threads. Returns as soon as the workers are running; the caller waits with wait().
+// Launch everything that runs on the shards: the signal handler, the accept loop and the worker
+// threads. Returns as soon as the workers are running; the caller waits with wait().
 //
-// io_context에서 도는 모든 것을 띄운다. 시그널 핸들러, accept 루프, 워커 스레드.
+// 샤드에서 도는 모든 것을 띄운다. 시그널 핸들러, accept 루프, 워커 스레드.
 // 워커가 돌기 시작하면 바로 돌아온다. 호출자는 wait()로 기다린다.
 void server::start()
 {
     if (!acceptor_.is_open())
         throw std::logic_error("server::start() before init_instance()");
 
-    // Ctrl+C / SIGTERM: asio delivers the signal as a completion on the io_context, so stop()
+    // Ctrl+C / SIGTERM: asio delivers the signal as a completion on shard 0's io_context, so stop()
     // runs on a worker thread like any other handler. ec is set when stop() cancels the wait.
     //
-    // Ctrl+C / SIGTERM: asio는 시그널을 io_context의 완료로 전달하므로 stop()은 다른 핸들러처럼
+    // Ctrl+C / SIGTERM: asio는 시그널을 샤드 0의 io_context의 완료로 전달하므로 stop()은 다른 핸들러처럼
     // 워커 스레드에서 실행된다. stop()이 대기를 취소하면 ec가 설정된다.
     signals_.async_wait(
         [this](const std::error_code& ec, int)
@@ -119,18 +119,20 @@ void server::start()
                 stop();
         });
 
-    asio::co_spawn(accept_strand_, accept_loop(), asio::detached);
+    asio::co_spawn(manager_.shard_at(0).executor(), accept_loop(), asio::detached);
 
-    // N workers share one io_context. Per-session strands (session.h) keep each session's handlers
-    // from running concurrently; the workers only decide which session runs on which thread.
+    // One worker thread per shard, each running only its shard's io_context. A session's handlers
+    // never run concurrently because its shard has one thread; no strand is needed.
     //
-    // 워커 N개가 io_context 하나를 공유한다. 세션별 strand(session.h)가 각 세션의 핸들러가 동시에
-    // 실행되지 않게 막는다. 워커는 어느 세션이 어느 스레드에서 도는지만 정한다.
-    for (unsigned i = 0; i < options_.threads; ++i)
+    // 샤드마다 워커 스레드 하나, 각자 자기 샤드의 io_context만 돌린다. 샤드에 스레드가 하나뿐이므로
+    // 세션의 핸들러는 동시에 실행되지 않는다. strand가 필요 없다.
+    for (std::size_t i = 0; i < manager_.shard_count(); ++i)
+        guards_.emplace_back(manager_.shard_at(i).executor());
+    for (std::size_t i = 0; i < manager_.shard_count(); ++i)
         threads_.emplace_back(
-            [this]
+            [&io = manager_.shard_at(i).io()]
             {
-                io_.run();
+                io.run();
             });
 
     server_log.info("server start: ip=", options_.ip, " port=", port(), " threads=", options_.threads,
@@ -148,19 +150,21 @@ void server::exit_instance()
     acceptor_.close(ec);
 }
 
-// Request shutdown from any thread. Non-blocking: the work is posted to the accept strand, so it
-// cannot run in the middle of accept_loop(). Once the acceptor and every session are closed and the
-// retry timer is cancelled nothing is pending, io_context::run() returns in every worker, and wait()
-// completes. Idempotent through the atomic flag.
+// Request shutdown from any thread. Non-blocking: the work is posted to shard 0, so it cannot run
+// in the middle of accept_loop(). close_all() reaches each shard after any session add() already
+// posted there, so no accepted session is missed. Once the acceptor and every session are closed,
+// the retry timer is cancelled and the work guards are released, nothing is pending,
+// io_context::run() returns in every worker, and wait() completes. Idempotent through the atomic flag.
 //
-// 어느 스레드에서든 종료를 요청한다. 논블로킹이다. 작업을 accept strand에 post하므로 accept_loop() 중간에
-// 끼어들 수 없다. acceptor와 모든 세션이 닫히고 재시도 타이머가 취소되면 대기 중인 것이 없어 모든 워커에서
-// io_context::run()이 돌아오고 wait()가 끝난다. atomic 플래그로 멱등이다.
+// 어느 스레드에서든 종료를 요청한다. 논블로킹이다. 작업을 샤드 0에 post하므로 accept_loop() 중간에
+// 끼어들 수 없다. close_all()은 이미 그 샤드에 post된 세션 add() 뒤에 닿으므로 accept된 세션을 빠뜨리지
+// 않는다. acceptor와 모든 세션이 닫히고, 재시도 타이머가 취소되고, work guard를 놓으면 대기 중인 것이
+// 없어 모든 워커에서 io_context::run()이 돌아오고 wait()가 끝난다. atomic 플래그로 멱등이다.
 void server::stop()
 {
     if (stopping_.exchange(true))
         return;
-    asio::post(accept_strand_,
+    asio::post(manager_.shard_at(0).executor(),
                [this]
                {
                    std::error_code ec;
@@ -168,6 +172,7 @@ void server::stop()
                    acceptor_.close(ec);
                    accept_retry_.cancel();
                    manager_.close_all();
+                   guards_.clear();
                });
 }
 
@@ -193,19 +198,19 @@ std::uint16_t server::port() const
     return ec ? 0 : ep.port();
 }
 
-// One accept at a time until the acceptor is closed. Each accepted socket is created on a fresh
-// strand, which becomes that session's executor for its whole life.
+// One accept at a time until the acceptor is closed. Runs on shard 0. Each accepted socket is
+// created on the next shard in turn (round robin), which becomes that session's home for its whole life.
 //
-// acceptor가 닫힐 때까지 한 번에 accept 하나. accept된 소켓마다 새 strand 위에 만들어지고,
-// 그 strand가 세션의 평생 executor가 된다.
+// acceptor가 닫힐 때까지 한 번에 accept 하나. 샤드 0에서 돈다. accept된 소켓마다 차례대로 다음
+// 샤드(라운드 로빈) 위에 만들어지고, 그 샤드가 세션의 평생 집이 된다.
 asio::awaitable<void> server::accept_loop()
 {
     for (;;)
     {
-        auto strand = asio::make_strand(io_);
+        shard& target = manager_.shard_at(next_shard_);
         std::error_code ec;
         session::socket_type socket =
-            co_await acceptor_.async_accept(strand, asio::redirect_error(asio::use_awaitable, ec));
+            co_await acceptor_.async_accept(target.executor(), asio::redirect_error(asio::use_awaitable, ec));
         // stop() closed the acceptor: the loop ends here. A socket accepted just before that is dropped,
         // because close_all() has already run.
         //
@@ -239,10 +244,9 @@ asio::awaitable<void> server::accept_loop()
                                 rejected_, " so far)");
             continue;
         }
-        // Register before start() so a session that closes immediately still finds itself in the map.
-        // start() 전에 등록한다. 그래야 바로 닫히는 세션도 맵에서 자신을 찾는다.
-        auto s = std::make_shared<session>(std::move(socket), manager_, ctx_);
-        manager_.add(s);
-        s->start();
+        // add() counts it now and registers and starts it on its shard.
+        // add()가 지금 세고, 샤드에서 등록하고 시작한다.
+        manager_.add(std::make_shared<session>(std::move(socket), manager_, target, ctx_));
+        next_shard_ = (next_shard_ + 1) % manager_.shard_count();
     }
 }
