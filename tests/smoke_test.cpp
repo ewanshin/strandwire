@@ -524,6 +524,7 @@ void test_backlog_above_os_limit()
     server_options over;
     over.port = 0;
     over.backlog = *limit + 1;
+    over.max_sessions = test_support::TEST_MAX_SESSIONS; // only the backlog is over / backlog만 넘는다
     server refused(over);
     bool threw = false;
     try
@@ -543,6 +544,7 @@ void test_backlog_above_os_limit()
     server_options exact;
     exact.port = 0;
     exact.backlog = *limit;
+    exact.max_sessions = test_support::TEST_MAX_SESSIONS;
     server accepted(exact);
     accepted.init_instance();
     CHECK(accepted.port() != 0);

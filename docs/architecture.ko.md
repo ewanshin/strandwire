@@ -30,6 +30,10 @@
   - Windows 로컬: CMake와 VS 솔루션, `smoke_test` 연속 20회, 세션 100개의 `DummyClient`.
   - accept 실패 경로는 Windows에서만, 임시 빌드에 오류를 주입해 확인했다. 5번 실패한 뒤 다시 accept했고,
     accept가 계속 실패하는 중에도 `stop()`이 돌아왔다.
+- `listen_config.backlog`와 `max_sessions`(2026-12-23): 테스트 4개가 다음에서 통과했다.
+  - Windows: CMake, 그리고 VS 솔루션 Debug와 Release.
+  - Linux(WSL2): `ulimit -n 256`에서도.
+  - macOS: 기본 한도(`kern.ipc.somaxconn` 128, `ulimit -n` 256)에서, 그리고 `smoke_test` 연속 20회.
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.

@@ -30,6 +30,10 @@ Latest tag `v1.0.0` (2026-12-22).
   - Locally on Windows: CMake and the VS solution, `smoke_test` 20 times in a row, `DummyClient` with 100 sessions.
   - The failed-accept path was checked on Windows only, by injecting the error in a temporary build: the server
     accepted again after 5 failures, and `stop()` returned while accepts kept failing.
+- `listen_config.backlog` and `max_sessions` (2026-12-23): all four tests passed on
+  - Windows: CMake, and the VS solution in Debug and Release.
+  - Linux (WSL2): also with `ulimit -n 256`.
+  - macOS: with the stock limits (`kern.ipc.somaxconn` 128, `ulimit -n` 256), and `smoke_test` 20 times in a row.
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.
