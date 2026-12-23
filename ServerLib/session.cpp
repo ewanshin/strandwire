@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <system_error>
+#include <vector>
 
 #include "ServerLib/server_log.h"
 #include "ServerLib/session_manager.h"
@@ -345,22 +346,42 @@ void session::send(lpn::shared_buffer buf)
     }
 }
 
+// Sends everything queued, up to MAX_WRITE_BATCH frames per async_write. One write per frame made
+// the send() system call the largest cost in a busy broadcast (48% of server CPU in a profile).
+// Frames in flight are out of the queue, so they do not count against MAX_SEND_QUEUE.
+//
+// 큐에 쌓인 것을 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 보낸다. 프레임마다 쓰기 한 번이면
+// 바쁜 브로드캐스트에서 send() 시스템 콜이 가장 큰 비용이었다 (프로파일에서 서버 CPU의 48%).
+// 전송 중인 프레임은 큐 밖에 있으므로 MAX_SEND_QUEUE에 세지 않는다.
 asio::awaitable<void> session::write_loop()
 {
+    // batch owns the bytes until the write completes; views points into them
+    // batch는 쓰기가 끝날 때까지 바이트를 소유한다. views는 그 안을 가리킨다
+    std::vector<lpn::shared_buffer> batch;
+    std::vector<asio::const_buffer> views;
+    batch.reserve(MAX_WRITE_BATCH);
+    views.reserve(MAX_WRITE_BATCH);
     try
     {
         while (open_ && !send_queue_.empty())
         {
-            // Take the buffer out of the queue BEFORE suspending. close() may run while this write
+            // Take the buffers out of the queue BEFORE suspending. close() may run while this write
             // is in flight and clears the queue; popping after the await would then hit an empty
             // deque (undefined behaviour: it crashed about one run in five).
             //
             // 중단하기 전에 버퍼를 큐에서 꺼낸다. 이 쓰기가 진행 중일 때 close()가 실행되어 큐를
             // 비울 수 있다. await 뒤에 pop하면 빈 deque를 건드린다 (정의되지 않은 동작: 다섯 번에
             // 한 번꼴로 크래시했다).
-            const lpn::shared_buffer buf = std::move(send_queue_.front());
-            send_queue_.pop_front();
-            co_await asio::async_write(socket_, asio::buffer(*buf), asio::use_awaitable);
+            batch.clear();
+            views.clear();
+            while (!send_queue_.empty() && batch.size() < MAX_WRITE_BATCH)
+            {
+                batch.push_back(std::move(send_queue_.front()));
+                send_queue_.pop_front();
+            }
+            for (const auto& b : batch)
+                views.push_back(asio::buffer(*b));
+            co_await asio::async_write(socket_, views, asio::use_awaitable);
         }
     }
     catch (const std::system_error& e)

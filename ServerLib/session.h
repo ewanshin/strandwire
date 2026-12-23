@@ -49,6 +49,12 @@ public:
     using socket_type = asio::basic_stream_socket<asio::ip::tcp, strand_type>;
 
     static constexpr std::size_t MAX_SEND_QUEUE = 256;
+    // Most frames one async_write takes from the queue. 64 is the most buffers asio passes to one
+    // writev/WSASend, so a larger batch would be split anyway.
+    //
+    // async_write 한 번이 큐에서 꺼내는 최대 프레임 수. 64는 asio가 writev/WSASend 한 번에 넘기는
+    // 최대 버퍼 수이므로, 더 크게 잡아도 어차피 나뉜다.
+    static constexpr std::size_t MAX_WRITE_BATCH = 64;
 
     session(socket_type socket, session_manager& manager, const server_context& ctx);
 
@@ -110,8 +116,8 @@ private:
     // receive loop: read_frame -> on_frame until closed
     // 수신 루프: 닫힐 때까지 read_frame -> on_frame
     asio::awaitable<void> run();
-    // drains send_queue_ with one async_write at a time
-    // send_queue_를 한 번에 async_write 하나씩 비운다
+    // drains send_queue_, up to MAX_WRITE_BATCH frames per async_write
+    // send_queue_를 비운다. async_write 한 번에 최대 MAX_WRITE_BATCH 프레임
     asio::awaitable<void> write_loop();
     // closes the session after session_timeout without input
     // session_timeout 동안 입력이 없으면 세션을 닫는다

@@ -424,6 +424,8 @@ DATA에 FAILED로 응답 등.
 **송신 큐 규칙:**
 
 - `send()`는 큐에 넣고, 송신 코루틴이 돌고 있지 않으면 띄운다. 큐에 256개가 넘게 쌓이면 연결을 닫는다.
+- `write_loop`는 큐에 쌓인 버퍼를 `async_write` 한 번에 최대 `MAX_WRITE_BATCH`(64)개씩 보낸다. 프레임마다 쓰기
+  한 번이면 세션 1000개에서 `send()`가 서버 CPU의 48%였다. 전송 중인 버퍼는 256에 세지 않는다.
 - `write_loop`는 **await 전에 버퍼를 pop**해 코루틴이 소유하게 한다. `close()`가 전송 중에 큐를 비울 수 있어서다.
 - await 뒤에 pop하면 빈 deque를 건드려 다섯 번에 한 번꼴로 크래시했다.
   회귀 테스트는 `smoke_test`의 `test_close_during_write`.

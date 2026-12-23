@@ -439,7 +439,9 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 **Send-queue rules:**
 
 - `send()` enqueues and starts the send coroutine if none is running. Over 256 queued buffers closes the connection.
-- `write_loop` **pops the buffer before awaiting** so the coroutine owns it, because `close()` may clear the queue mid-write.
+- `write_loop` sends up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per frame made
+  `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
+- `write_loop` **pops the buffers before awaiting** so the coroutine owns them, because `close()` may clear the queue mid-write.
 - Popping after the await touched an empty deque and crashed about one run in five.
   The regression test is `test_close_during_write` in `smoke_test`.
 - Never assume a container's state across a co_await.
