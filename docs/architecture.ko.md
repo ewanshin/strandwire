@@ -408,7 +408,8 @@ DATA에 FAILED로 응답 등.
 ### 세션 생명주기 (`ServerLib/session.cpp`)
 
 1. accept → `make_shared<session>` → `manager.add` → `start()`.
-2. `start()`가 strand 위에서 `run()`(수신 루프)과 `watchdog()`(타임아웃) 코루틴을 띄운다.
+2. `start()`가 strand 위에서 `run()`(수신 루프), `write_loop()`(송신 루프), `watchdog()`(타임아웃) 코루틴을
+   띄운다. 셋 다 `close()`까지 산다.
 3. `run()`은 `read_frame` → `on_frame`을 반복한다. I/O 오류와 `protocol_error`는 `close(reason)`으로 모인다.
 
 세션은 터널 표(`터널 id → 바인딩된 sid`, 크기 32, 0 = 닫힘)를 가진다. 게이트웨이를 분리하면 그쪽이 이 표를 갖는다.
@@ -423,7 +424,10 @@ DATA에 FAILED로 응답 등.
 
 **송신 큐 규칙:**
 
-- `send()`는 큐에 넣고, 송신 코루틴이 돌고 있지 않으면 띄운다. 큐에 256개가 넘게 쌓이면 연결을 닫는다.
+- `send()`는 큐에 넣고, 만료되지 않는 타이머 `write_signal_`을 취소해 `write_loop`를 깨운다.
+  큐에 256개가 넘게 쌓이면 연결을 닫는다.
+- `write_loop`는 큐가 비어 있는 동안 그 타이머를 기다린다. 큐가 빌 때마다 루프를 새로 띄우면 세션 1000개에서
+  서버 CPU의 21%가 들었다.
 - `write_loop`는 큐에 쌓인 버퍼를 `async_write` 한 번에 최대 `MAX_WRITE_BATCH`(64)개씩 보낸다. 프레임마다 쓰기
   한 번이면 세션 1000개에서 `send()`가 서버 CPU의 48%였다. 전송 중인 버퍼는 256에 세지 않는다.
 - `write_loop`는 **await 전에 버퍼를 pop**해 코루틴이 소유하게 한다. `close()`가 전송 중에 큐를 비울 수 있어서다.

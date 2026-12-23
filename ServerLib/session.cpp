@@ -20,7 +20,8 @@ session::session(socket_type socket, session_manager& manager, const server_cont
       ctx_(ctx),
       id_(manager.next_session_id()),
       last_recv_(std::chrono::steady_clock::now()),
-      watchdog_timer_(socket_.get_executor())
+      watchdog_timer_(socket_.get_executor()),
+      write_signal_(socket_.get_executor())
 {
     std::error_code ec;
     // Chat packets are small and latency matters more than throughput: disable Nagle.
@@ -33,11 +34,11 @@ session::session(socket_type socket, session_manager& manager, const server_cont
         server_log.info("[session ", id_, "] connected from ", ep.address().to_string(), ":", ep.port());
 }
 
-// Two coroutines per session, both on the strand: the receive loop and the timeout watchdog.
-// Each captures `self`, so the session stays alive at least until both have finished.
+// Three coroutines per session, all on the strand: the receive loop, the send loop and the timeout
+// watchdog. Each captures `self`, so the session stays alive at least until all three have finished.
 //
-// 세션마다 코루틴 둘, 모두 strand 위에서: 수신 루프와 타임아웃 워치독.
-// 각각 `self`를 잡으므로 세션은 적어도 둘 다 끝날 때까지 살아 있다.
+// 세션마다 코루틴 셋, 모두 strand 위에서: 수신 루프, 송신 루프, 타임아웃 워치독.
+// 각각 `self`를 잡으므로 세션은 적어도 셋 다 끝날 때까지 살아 있다.
 void session::start()
 {
     asio::co_spawn(
@@ -45,6 +46,13 @@ void session::start()
         [self = shared_from_this()]
         {
             return self->run();
+        },
+        asio::detached);
+    asio::co_spawn(
+        strand(),
+        [self = shared_from_this()]
+        {
+            return self->write_loop();
         },
         asio::detached);
     asio::co_spawn(
@@ -313,11 +321,11 @@ bool session::send_message(lpn::tunnel t, const google::protobuf::Message& msg)
 }
 
 // Queue a packet for sending. Writes are serialised through the queue because asio allows only
-// one async_write in flight per socket. A single write_loop coroutine drains the queue; it is
-// spawned on demand and ends when the queue is empty.
+// one async_write in flight per socket. The session's one write_loop drains the queue; this only
+// wakes it.
 //
 // 패킷을 송신 큐에 넣는다. asio는 소켓당 async_write를 하나만 허용하므로 쓰기는 큐로 직렬화한다.
-// write_loop 코루틴 하나가 큐를 비운다. 필요할 때 띄우고 큐가 비면 끝난다.
+// 세션의 write_loop 하나가 큐를 비운다. 여기서는 그것을 깨우기만 한다.
 void session::send(lpn::shared_buffer buf)
 {
     if (!open_)
@@ -333,26 +341,25 @@ void session::send(lpn::shared_buffer buf)
         return;
     }
     send_queue_.push_back(std::move(buf));
-    if (!writing_)
-    {
-        writing_ = true;
-        asio::co_spawn(
-            strand(),
-            [self = shared_from_this()]
-            {
-                return self->write_loop();
-            },
-            asio::detached);
-    }
+    // Wakes write_loop if it is waiting; does nothing while it is writing, because it looks at the
+    // queue again before it waits.
+    //
+    // write_loop가 기다리는 중이면 깨운다. 쓰는 중이면 아무것도 하지 않는다. 기다리기 전에 큐를 다시
+    // 보기 때문이다.
+    write_signal_.cancel_one();
 }
 
-// Sends everything queued, up to MAX_WRITE_BATCH frames per async_write. One write per frame made
-// the send() system call the largest cost in a busy broadcast (48% of server CPU in a profile).
-// Frames in flight are out of the queue, so they do not count against MAX_SEND_QUEUE.
+// Runs for the whole session. Sends everything queued, up to MAX_WRITE_BATCH frames per
+// async_write, then waits on write_signal_ until send() or close() cancels it. One write per frame
+// made the send() system call the largest cost in a busy broadcast (48% of server CPU in a
+// profile); spawning a new loop each time the queue had emptied cost 21%. Frames in flight are out
+// of the queue, so they do not count against MAX_SEND_QUEUE.
 //
-// 큐에 쌓인 것을 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 보낸다. 프레임마다 쓰기 한 번이면
-// 바쁜 브로드캐스트에서 send() 시스템 콜이 가장 큰 비용이었다 (프로파일에서 서버 CPU의 48%).
-// 전송 중인 프레임은 큐 밖에 있으므로 MAX_SEND_QUEUE에 세지 않는다.
+// 세션 내내 돈다. 큐에 쌓인 것을 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 보내고,
+// send()나 close()가 write_signal_을 취소할 때까지 기다린다. 프레임마다 쓰기 한 번이면 바쁜
+// 브로드캐스트에서 send() 시스템 콜이 가장 큰 비용이었다 (프로파일에서 서버 CPU의 48%). 큐가 빌
+// 때마다 루프를 새로 띄우는 데 21%가 들었다. 전송 중인 프레임은 큐 밖에 있으므로 MAX_SEND_QUEUE에
+// 세지 않는다.
 asio::awaitable<void> session::write_loop()
 {
     // batch owns the bytes until the write completes; views points into them
@@ -363,8 +370,20 @@ asio::awaitable<void> session::write_loop()
     views.reserve(MAX_WRITE_BATCH);
     try
     {
-        while (open_ && !send_queue_.empty())
+        while (open_)
         {
+            if (send_queue_.empty())
+            {
+                // The timer never expires; cancel_one() ends the wait. redirect_error instead of an
+                // exception, because this wakeup happens for nearly every broadcast.
+                //
+                // 타이머는 만료되지 않는다. cancel_one()이 기다림을 끝낸다. 거의 모든 브로드캐스트마다
+                // 일어나는 깨우기이므로 예외 대신 redirect_error를 쓴다.
+                std::error_code ec;
+                write_signal_.expires_at(asio::steady_timer::time_point::max());
+                co_await write_signal_.async_wait(asio::redirect_error(asio::use_awaitable, ec));
+                continue;
+            }
             // Take the buffers out of the queue BEFORE suspending. close() may run while this write
             // is in flight and clears the queue; popping after the await would then hit an empty
             // deque (undefined behaviour: it crashed about one run in five).
@@ -391,10 +410,9 @@ asio::awaitable<void> session::write_loop()
         if (e.code() != asio::error::operation_aborted)
             close(netsys::describe(e.code()));
     }
-    writing_ = false; // the next send() spawns a new loop / 다음 send()가 새 루프를 띄운다
 }
 
-// Tears the connection down exactly once. Cancelling the socket and the timer makes the pending
+// Tears the connection down exactly once. Cancelling the socket and the timers makes the pending
 // async operations of run(), write_loop() and watchdog() complete with operation_aborted, so the
 // three coroutines end and release their `self` references; removing the map entry releases the
 // last one. The tunnel table is cleared so a late DATA cannot be routed.
@@ -410,6 +428,7 @@ void session::close(std::string_view reason)
 
     std::error_code ec;
     watchdog_timer_.cancel();
+    write_signal_.cancel();
     socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
     socket_.close(ec);
     send_queue_.clear();

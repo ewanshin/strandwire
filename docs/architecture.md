@@ -423,7 +423,8 @@ logging unknown msgids, answering DATA on a closed tunnel with FAILED, and so on
 ### Session lifecycle (`ServerLib/session.cpp`)
 
 1. accept → `make_shared<session>` → `manager.add` → `start()`.
-2. `start()` launches the `run()` (receive loop) and `watchdog()` (timeout) coroutines on the strand.
+2. `start()` launches the `run()` (receive loop), `write_loop()` (send loop) and `watchdog()` (timeout) coroutines
+   on the strand. All three live until `close()`.
 3. `run()` repeats `read_frame` → `on_frame`. I/O errors and `protocol_error` converge on `close(reason)`.
 
 A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). A separate gateway would own this table.
@@ -438,7 +439,10 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 
 **Send-queue rules:**
 
-- `send()` enqueues and starts the send coroutine if none is running. Over 256 queued buffers closes the connection.
+- `send()` enqueues and wakes `write_loop` by cancelling `write_signal_`, a timer that never expires.
+  Over 256 queued buffers closes the connection.
+- `write_loop` waits on that timer while the queue is empty. Spawning a new loop each time the queue had emptied
+  cost 21% of server CPU at 1000 sessions.
 - `write_loop` sends up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per frame made
   `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
 - `write_loop` **pops the buffers before awaiting** so the coroutine owns them, because `close()` may clear the queue mid-write.

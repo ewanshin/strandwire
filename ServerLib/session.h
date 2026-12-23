@@ -116,8 +116,11 @@ private:
     // receive loop: read_frame -> on_frame until closed
     // 수신 루프: 닫힐 때까지 read_frame -> on_frame
     asio::awaitable<void> run();
-    // drains send_queue_, up to MAX_WRITE_BATCH frames per async_write
-    // send_queue_를 비운다. async_write 한 번에 최대 MAX_WRITE_BATCH 프레임
+    // send loop for the whole session: drains send_queue_, up to MAX_WRITE_BATCH frames per
+    // async_write, and waits on write_signal_ while it is empty
+    //
+    // 세션 내내 도는 송신 루프: send_queue_를 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 비우고,
+    // 비어 있는 동안 write_signal_을 기다린다
     asio::awaitable<void> write_loop();
     // closes the session after session_timeout without input
     // session_timeout 동안 입력이 없으면 세션을 닫는다
@@ -148,9 +151,6 @@ private:
     // cleared by close(); every loop checks it
     // close()가 지운다. 모든 루프가 이 값을 확인한다
     bool open_ = true;
-    // a write_loop coroutine is draining send_queue_
-    // write_loop 코루틴이 send_queue_를 비우는 중이다
-    bool writing_ = false;
     // tunnel id -> bound sid, 0 = closed
     // 터널 id -> 바인딩된 sid, 0 = 닫힘
     std::array<std::uint64_t, lpn::TUNNEL_COUNT> tunnels_{};
@@ -160,6 +160,9 @@ private:
     // drives watchdog(); cancelled by close()
     // watchdog()을 움직인다. close()가 취소한다
     asio::steady_timer watchdog_timer_;
+    // never expires; send() and close() cancel it to wake write_loop()
+    // 만료되지 않는다. send()와 close()가 취소해 write_loop()를 깨운다
+    asio::steady_timer write_signal_;
     // encoded packets waiting for write_loop
     // write_loop를 기다리는 인코딩된 패킷
     std::deque<lpn::shared_buffer> send_queue_;
