@@ -443,6 +443,8 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
   Over 256 queued buffers closes the connection.
 - `write_loop` waits on that timer while the queue is empty. Spawning a new loop each time the queue had emptied
   cost 21% of server CPU at 1000 sessions.
+- The write uses `bind_immediate_executor(strand())`: a write that finishes inside the call resumes the loop on
+  its strand instead of posting the completion and waking another worker thread.
 - `write_loop` sends up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per frame made
   `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
 - `write_loop` **pops the buffers before awaiting** so the coroutine owns them, because `close()` may clear the queue mid-write.

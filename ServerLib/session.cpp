@@ -400,7 +400,17 @@ asio::awaitable<void> session::write_loop()
             }
             for (const auto& b : batch)
                 views.push_back(asio::buffer(*b));
-            co_await asio::async_write(socket_, views, asio::use_awaitable);
+            // A write to a socket with room in its buffer finishes inside the call. By default asio
+            // then posts the completion to the io_context, which wakes another worker thread. The
+            // immediate executor resumes this coroutine on its own strand instead. Recursion stays
+            // shallow: the queue holds at most MAX_SEND_QUEUE frames, and the next wait on
+            // write_signal_ never completes immediately.
+            //
+            // 소켓 버퍼에 자리가 있으면 쓰기는 호출 안에서 끝난다. asio는 기본적으로 그 완료를
+            // io_context에 post하고, 그것이 다른 워커 스레드를 깨운다. 즉시 완료 실행기는 대신 이
+            // 코루틴을 자기 strand에서 바로 이어 실행한다. 재귀는 얕다: 큐에는 최대 MAX_SEND_QUEUE
+            // 프레임이 있고, 다음 write_signal_ 대기는 즉시 완료되지 않는다.
+            co_await asio::async_write(socket_, views, asio::bind_immediate_executor(strand(), asio::use_awaitable));
         }
     }
     catch (const std::system_error& e)
