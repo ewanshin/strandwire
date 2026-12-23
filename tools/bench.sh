@@ -93,12 +93,13 @@ echo "|---|---|---|---|---|---|---|---|---|---|---|"
 
 # The server refuses to start when backlog or max_sessions exceed the OS limits. 128 is allowed
 # everywhere (the client processes start 0.25 s apart, so the queue never fills); max_sessions is the
-# largest sessions x clients of the sweep, which the raised file limit above holds.
+# largest --sessions of the sweep, a total that the client processes split, which the raised file
+# limit above holds.
 #
 # 서버는 backlog나 max_sessions가 OS 한도를 넘으면 시작을 거부한다. 128은 어디서나 허용된다(클라이언트
 # 프로세스를 0.25초 간격으로 시작하므로 큐가 차지 않는다). max_sessions는 sweep에서 가장 큰
-# sessions x clients이며, 위에서 올린 파일 한도가 담는다.
-max_sessions="$(echo "$sessions" | tr ' ' '\n' | awk -v c="$clients" '$1 + 0 > m { m = $1 + 0 } END { print m * c }')"
+# --sessions이며(클라이언트 프로세스들이 나눠 갖는 합계), 위에서 올린 파일 한도가 담는다.
+max_sessions="$(echo "$sessions" | tr ' ' '\n' | awk '$1 + 0 > m { m = $1 + 0 } END { print m }')"
 
 for t in $threads; do
     printf '{"listen_config":{"port":%s,"threads":%s,"backlog":128,"max_sessions":%s},"log_config":{"level":"warn"}}\n' "$port" "$t" "$max_sessions" > "$work/server.json"
