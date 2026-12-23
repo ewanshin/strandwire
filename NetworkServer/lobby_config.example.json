@@ -7,6 +7,8 @@
   "listen_config": {
     "port": 10000,
     "threads": 4,
-    "session_timeout_ms": 5000
+    "session_timeout_ms": 5000,
+    "backlog": 1024,
+    "max_sessions": 1000
   }
 }

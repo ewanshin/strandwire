@@ -34,6 +34,7 @@
     <ClInclude Include="..\common\server_define.h"><Filter>common</Filter></ClInclude>
     <ClInclude Include="..\common\utf8.h"><Filter>common</Filter></ClInclude>
     <ClInclude Include="..\common\console.h"><Filter>common</Filter></ClInclude>
+    <ClInclude Include="..\common\os_limits.h"><Filter>common</Filter></ClInclude>
     <ClInclude Include="..\common\lpn\wire.h"><Filter>common\lpn</Filter></ClInclude>
     <ClInclude Include="..\common\lpn\sid.h"><Filter>common\lpn</Filter></ClInclude>
     <ClInclude Include="..\common\lpn\frame.h"><Filter>common\lpn</Filter></ClInclude>

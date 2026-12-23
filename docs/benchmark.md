@@ -152,5 +152,11 @@ With 1 thread at 333k and above, and with 2 threads at 1M, some sessions did not
 ## Known issues
 
 - On macOS, several processes connecting at the same instant got `connection reset by peer` for some sessions.
-  `netstat -s` showed no listen queue overflow. Starting the processes 0.25 s apart avoids it; the cause is not
-  known.
+  Cause: the listen queue held only 128 connections (`kern.ipc.somaxconn`) and the server accepts more slowly than
+  they arrive, so the kernel reset the overflow. The server now takes `listen_config.backlog` (default 1024).
+  With the OS limit raised (`sudo sysctl -w kern.ipc.somaxconn=4096`, until reboot), 8 client processes starting
+  together logged in 1000 of 1000 sessions in every run with the default, and with `backlog` 128 about half of
+  them did not. A `backlog` above the OS limit makes the server refuse to start (exit code 2), so a stock macOS
+  (limit 128) needs a lower `backlog` or a raised limit; a burst of 1000 needs both at 1024 or more.
+  `tools/bench.sh` keeps starting the client processes 0.25 s apart, so the tables above do not show this.
+  `netstat -s` showed only zero counters on this machine, so the kernel path is inferred, not observed.

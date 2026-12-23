@@ -17,6 +17,7 @@
 #include "common/lpn/msgid.h"
 #include "common/lpn/sid.h"
 #include "common/lpn/wire.h"
+#include "common/os_limits.h"
 #include "error_code.pb.h"
 #include "tests/test_support.h"
 
@@ -136,6 +137,8 @@ void test_main_flow()
 {
     server_options opt;
     opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
     opt.threads = 2;
     server srv(opt);
     srv.init_instance();
@@ -336,6 +339,8 @@ void test_close_during_write()
 {
     server_options opt;
     opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
     opt.threads = 2;
     server srv(opt);
     srv.init_instance();
@@ -398,6 +403,8 @@ void test_timeout()
 {
     server_options opt;
     opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
     opt.threads = 1;
     opt.session_timeout = 300ms;
     server srv(opt);
@@ -462,6 +469,8 @@ void test_listen_before_start()
 {
     server_options opt;
     opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
     opt.threads = 1;
     server srv(opt);
     srv.init_instance(); // no start() yet / start()는 아직 부르지 않는다
@@ -501,6 +510,108 @@ void test_listen_before_start()
     srv.wait();
 }
 
+// A backlog above the OS limit is refused before any port is taken; a backlog equal to the limit
+// is fine. Where the OS limit is unknown (Windows) there is nothing to check.
+//
+// OS 한도보다 큰 backlog는 포트를 잡기 전에 거부된다. 한도와 같은 backlog는 괜찮다. OS 한도를
+// 모르는 환경(Windows)에서는 검사할 것이 없다.
+void test_backlog_above_os_limit()
+{
+    const auto limit = os_limits::listen_backlog_limit();
+    if (!limit)
+        return;
+
+    server_options over;
+    over.port = 0;
+    over.backlog = *limit + 1;
+    server refused(over);
+    bool threw = false;
+    try
+    {
+        refused.init_instance();
+    }
+    catch (const std::runtime_error& e)
+    {
+        threw = true;
+        const std::string what = e.what();
+        CHECK(what.find("backlog") != std::string::npos);
+        CHECK(what.find(std::to_string(*limit)) != std::string::npos);
+    }
+    CHECK(threw);
+    CHECK(refused.port() == 0); // no socket was opened / 소켓을 열지 않았다
+
+    server_options exact;
+    exact.port = 0;
+    exact.backlog = *limit;
+    server accepted(exact);
+    accepted.init_instance();
+    CHECK(accepted.port() != 0);
+}
+
+// A max_sessions the open-files limit cannot hold is refused before any port is taken.
+// 열린 파일 수 한도가 담지 못하는 max_sessions는 포트를 잡기 전에 거부된다.
+void test_max_sessions_above_file_limit()
+{
+    const auto files = os_limits::open_files_limit();
+    if (!files)
+        return;
+
+    server_options over;
+    over.port = 0;
+    over.backlog = test_support::TEST_BACKLOG;
+    over.max_sessions = static_cast<unsigned>(*files); // the 64 reserve does not fit / 여유 64가 들어가지 않는다
+    server refused(over);
+    bool threw = false;
+    try
+    {
+        refused.init_instance();
+    }
+    catch (const std::runtime_error& e)
+    {
+        threw = true;
+        const std::string what = e.what();
+        CHECK(what.find("max_sessions") != std::string::npos);
+        CHECK(what.find("ulimit -n") != std::string::npos);
+    }
+    CHECK(threw);
+    CHECK(refused.port() == 0); // no socket was opened / 소켓을 열지 않았다
+}
+
+// Connections above max_sessions are closed right after accept; the ones inside the limit stay.
+// max_sessions를 넘는 연결은 accept 직후 닫힌다. 한도 안의 연결은 남는다.
+void test_max_sessions_enforced()
+{
+    server_options opt;
+    opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = 2;
+    opt.threads = 1;
+    server srv(opt);
+    srv.init_instance();
+    srv.start();
+    const asio::ip::tcp::endpoint ep(asio::ip::make_address("127.0.0.1"), srv.port());
+
+    asio::io_context io;
+    asio::ip::tcp::socket a(io);
+    asio::ip::tcp::socket b(io);
+    asio::ip::tcp::socket c(io);
+    a.connect(ep);
+    b.connect(ep);
+    CHECK(wait_for_count(srv, 2, 5s));
+    c.connect(ep); // the OS completes the handshake; the server then closes it / OS가 핸드셰이크를 끝내고 서버가 닫는다
+
+    // the third reads end-of-stream (or a reset) instead of staying open
+    // 세 번째는 열려 있지 않고 스트림 끝(또는 reset)을 읽는다
+    char byte = 0;
+    std::error_code ec;
+    asio::read(c, asio::buffer(&byte, 1), ec);
+    CHECK(ec == asio::error::eof || ec == asio::error::connection_reset);
+    CHECK(srv.session_count() == 2);
+
+    srv.stop();
+    srv.wait();
+}
+
 } // namespace
 
 int main()
@@ -517,6 +628,9 @@ int main()
     test_close_during_write();
     test_timeout();
     test_listen_before_start();
+    test_backlog_above_os_limit();
+    test_max_sessions_above_file_limit();
+    test_max_sessions_enforced();
 
     server_log.stop();
     std::cout << "smoke_test: OK\n";

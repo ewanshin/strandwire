@@ -52,6 +52,7 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
   - `utf8.h` - 엄격한 UTF-8 검증.
   - `error_text.h` - 로케일과 무관한 `std::error_code`의 영어 설명.
   - `console.h` - 콘솔 UTF-8 입출력 헬퍼와 ESC 키 감시. `main.cpp` 파일에서만 include한다.
+  - `os_limits.h` - OS가 서버에 거는 한도(listen 큐 상한). 플랫폼 분기는 `console.h` 말고는 여기뿐이다.
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - 손으로 관리하는 VS 솔루션과 공유 속성 시트.
 - `tools/build_protobuf.ps1` - VS 솔루션용 protobuf를 `third_party/_install/`에 설치한다.
 - `tools/publish_public.sh` - 공개 저장소용 `public-en` 브랜치를 만든다.
@@ -203,6 +204,8 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 | `listen_config.port` | 10000 | 0..65535 (0 = 임시 포트, 테스트용) |
 | `listen_config.threads` | CPU 코어 수 | 1..1024 |
 | `listen_config.session_timeout_ms` | 5000 | >= 1 |
+| `listen_config.backlog` | 1024 | 1..65535. OS 한도보다 크면 서버는 시작을 거부한다(종료 코드 2) |
+| `listen_config.max_sessions` | 1000 | 1..1000000. `ulimit -n`에서 64를 뺀 값보다 크면 서버는 시작을 거부한다(종료 코드 2) |
 | `log_config.level` | info | trace..fatal, off |
 | `log_config.dir` | 없음(파일 로그 꺼짐) | 폴더 |
 | `log_config.console` | true | `false`면 콘솔 싱크를 끈다(테스트, 서비스) |
@@ -430,6 +433,15 @@ DATA에 FAILED로 응답 등.
 - `server(server_options)`. 옵션: `ip`, `port`, `threads`, `sid`, `session_timeout`.
 - 생성자가 LOBBY 핸들러를 등록한다. msgid 충돌은 예외를 던진다.
 - `init_instance()`: open/bind/listen. 포트를 잡고 OS가 연결을 줄 세운다. accept는 하지 않는다.
+  큐 길이는 `listen_config.backlog`이다. 큐보다 큰 연결 폭주는 reset된다.
+  backlog가 OS 한도보다 크면 소켓을 열기 전에 시작을 거부한다
+  (`os_limits::listen_backlog_limit()`: Linux `net.core.somaxconn`, macOS `kern.ipc.somaxconn`, 기본 128).
+  한도를 모르는 환경(Windows)에서는 검사하지 않는다. 그래서 기본 설정의 macOS에서는 `backlog`를 낮추거나
+  `sudo sysctl -w kern.ipc.somaxconn=<n>`이 필요하다.
+  `max_sessions`에 여유 64를 더한 수가 열린 파일 수 한도(`os_limits::open_files_limit()`, `ulimit -n`.
+  Windows에서는 검사하지 않는다)를 넘어도 거부한다. 기본 설정의 macOS 셸은 256이므로 먼저
+  `ulimit -n 1064` 이상을 실행하거나 `max_sessions`를 낮춘다. `max_sessions`를 넘는 연결은 accept 직후
+  닫는다. 로그에는 첫 번째와 이후 1000번째마다 남는다.
 - `start()`: 시그널 핸들러, accept 코루틴, 워커 스레드를 띄우고 바로 반환한다.
   `init_instance()` 없이 부르면 `std::logic_error`를 던진다.
 - `stop()`: "acceptor 닫기 + 재시도 타이머 취소 + 모든 세션 닫기"를 accept strand에 post한다. 막지 않는다.

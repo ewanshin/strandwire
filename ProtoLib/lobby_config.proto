@@ -37,6 +37,23 @@ message listen_config {
   // drop a connection after this long without any packet
   // 패킷이 하나도 없는 채로 이 시간이 지나면 연결을 끊는다
   optional uint32 session_timeout_ms = 3;
+  // length of the kernel's queue of connections waiting for accept, 1..65535 (default 1024).
+  // A burst of connects larger than the queue gets reset. The server refuses to start (exit code 2)
+  // when this is above the OS limit (macOS kern.ipc.somaxconn is 128 by default): lower it or
+  // raise the OS limit.
+  //
+  // accept를 기다리는 연결의 커널 큐 길이, 1..65535 (기본 1024). 큐보다 큰 연결 폭주는 reset된다.
+  // 이 값이 OS 한도보다 크면 서버는 시작을 거부한다(종료 코드 2). macOS의 kern.ipc.somaxconn
+  // 기본값은 128이다. 값을 낮추거나 OS 한도를 올린다.
+  optional uint32 backlog = 4;
+  // most sessions at once, 1..1000000 (default 1000). A connection above it is closed right after
+  // accept. The server refuses to start (exit code 2) when the open-files limit (ulimit -n) is below
+  // max_sessions plus a reserve of 64: lower it or raise the limit.
+  //
+  // 동시 세션 최대 수, 1..1000000 (기본 1000). 이를 넘는 연결은 accept 직후 닫는다. 열린 파일 수
+  // 한도(ulimit -n)가 max_sessions에 여유 64를 더한 수보다 작으면 서버는 시작을 거부한다(종료 코드 2).
+  // 값을 낮추거나 한도를 올린다.
+  optional uint32 max_sessions = 5;
 }
 
 // The file.

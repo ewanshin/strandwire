@@ -6,6 +6,7 @@
 #include "ServerLib/lobby_service.h"
 #include "ServerLib/server_log.h"
 #include "common/error_text.h"
+#include "common/os_limits.h"
 
 namespace
 {
@@ -13,6 +14,10 @@ namespace
 // pause after a failed accept
 // accept가 실패한 뒤 쉬는 시간
 constexpr std::chrono::milliseconds ACCEPT_RETRY_DELAY{100};
+
+// descriptors besides the sessions: listen socket, log files, stdio, a few spare
+// 세션 말고 필요한 디스크립터: listen 소켓, 로그 파일, 표준 입출력, 약간의 여유
+constexpr long long FD_RESERVE = 64;
 
 } // namespace
 
@@ -56,13 +61,39 @@ server::~server()
 // 스레드가 생기기 전에 throw한다 (사용 중인 포트, 권한 없음).
 void server::init_instance()
 {
+    // Refuse to start when the OS would cut the queue below what was asked for: a burst of connects
+    // sized for the asked length would then be reset. The operator lowers listen_config.backlog or
+    // raises the OS limit. Where the limit is unknown (Windows) nothing is checked.
+    //
+    // OS가 큐를 요청한 길이보다 짧게 자르면 시작을 거부한다. 요청한 길이에 맞춘 연결 폭주가 그러면
+    // reset된다. 운영자는 listen_config.backlog를 낮추거나 OS 한도를 올린다. 한도를 모르는
+    // 환경(Windows)에서는 검사하지 않는다.
+    if (const auto limit = os_limits::listen_backlog_limit(); limit && options_.backlog > *limit)
+        throw std::runtime_error("listen_config.backlog " + std::to_string(options_.backlog) +
+                                 " exceeds the OS limit " + std::to_string(*limit) + " (" +
+                                 os_limits::listen_backlog_limit_name() + "): lower the backlog or raise the OS limit");
+    // Same rule for the open-files limit: each session holds a socket, and the listen socket, the log
+    // files and stdio need a few more. Running out later shows up as failing accepts under load.
+    //
+    // 열린 파일 수 한도에도 같은 규칙이다. 세션마다 소켓 하나를 쥐고, listen 소켓과 로그 파일, 표준 입출력이
+    // 몇 개 더 필요하다. 나중에 모자라면 부하 때 accept 실패로 나타난다.
+    if (const auto files = os_limits::open_files_limit();
+        files && static_cast<long long>(options_.max_sessions) + FD_RESERVE > *files)
+        throw std::runtime_error("listen_config.max_sessions " + std::to_string(options_.max_sessions) + " needs " +
+                                 std::to_string(options_.max_sessions + FD_RESERVE) + " open files but the limit is " +
+                                 std::to_string(*files) + " (ulimit -n): lower max_sessions or raise the limit");
     const asio::ip::tcp::endpoint ep(asio::ip::make_address(options_.ip), options_.port);
     acceptor_.open(ep.protocol());
     // Lets the server restart right away while old connections are still in TIME_WAIT.
     // 옛 연결이 아직 TIME_WAIT에 있어도 서버를 바로 재시작할 수 있게 한다.
     acceptor_.set_option(asio::socket_base::reuse_address(true));
     acceptor_.bind(ep);
-    acceptor_.listen();
+    // The queue length comes from the options. asio's own default is SOMAXCONN, only 128 on macOS,
+    // and a burst of connects that overflows the queue gets reset.
+    //
+    // 큐 길이는 옵션에서 온다. asio의 기본값은 SOMAXCONN이고 macOS에서는 128뿐이라, 연결이 한꺼번에
+    // 몰려 큐가 넘치면 reset된다.
+    acceptor_.listen(options_.backlog);
     server_log.info("listening on ", options_.ip, ":", port(), ", not accepting yet");
 }
 
@@ -194,6 +225,18 @@ asio::awaitable<void> server::accept_loop()
             co_await accept_retry_.async_wait(asio::redirect_error(asio::use_awaitable, ec));
             if (!acceptor_.is_open())
                 co_return;
+            continue;
+        }
+        // Full: close the socket at once (the client sees a reset). Log the first one and then every
+        // 1000th, so a flood of connects does not flood the log.
+        //
+        // 가득 찼다. 소켓을 바로 닫는다(클라이언트는 reset을 본다). 연결이 몰려도 로그가 넘치지 않게 첫 번째와
+        // 1000번째마다 로그를 남긴다.
+        if (manager_.count() >= options_.max_sessions)
+        {
+            if (rejected_++ % 1000 == 0)
+                server_log.warn("max_sessions ", options_.max_sessions, " reached: closing new connections (",
+                                rejected_, " so far)");
             continue;
         }
         // Register before start() so a session that closes immediately still finds itself in the map.

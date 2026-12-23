@@ -53,6 +53,8 @@ There are 9 projects (build targets). Other folders and files:
   - `utf8.h` - strict UTF-8 validation.
   - `error_text.h` - locale-independent English descriptions of `std::error_code`.
   - `console.h` - console UTF-8 I/O helpers and the ESC key watcher. Included only from `main.cpp` files.
+  - `os_limits.h` - limits the OS puts on the server (the listen queue cap). Its platform branches are the only
+    ones outside `console.h`.
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - the hand-maintained VS solution and its
   shared property sheets.
 - `tools/build_protobuf.ps1` - installs protobuf for the VS solution into `third_party/_install/`.
@@ -209,6 +211,8 @@ one section per concern, so the JSON reads `{ "log_config": {...}, "listen_confi
 | `listen_config.port` | 10000 | 0..65535 (0 = ephemeral, tests) |
 | `listen_config.threads` | number of CPU cores | 1..1024 |
 | `listen_config.session_timeout_ms` | 5000 | >= 1 |
+| `listen_config.backlog` | 1024 | 1..65535; above the OS limit the server refuses to start (exit code 2) |
+| `listen_config.max_sessions` | 1000 | 1..1000000; above `ulimit -n` minus 64 the server refuses to start (exit code 2) |
 | `log_config.level` | info | trace..fatal, off |
 | `log_config.dir` | none (file log off) | folder |
 | `log_config.console` | true | `false` turns the console sink off (tests, services) |
@@ -444,6 +448,15 @@ removes the session from the map. The object is freed once the map and the runni
 - `server(server_options)`. Options: `ip`, `port`, `threads`, `sid`, `session_timeout`.
 - The constructor registers the LOBBY handlers; a msgid collision throws.
 - `init_instance()`: open/bind/listen. The port is held and the OS queues connections; nothing is accepted.
+  The queue length is `listen_config.backlog`. A burst of connects larger than the queue gets reset.
+  It refuses to start, before opening the socket, when the backlog is above the OS limit
+  (`os_limits::listen_backlog_limit()`: Linux `net.core.somaxconn`, macOS `kern.ipc.somaxconn`, 128 by default).
+  Where the limit is unknown (Windows) nothing is checked. A stock macOS therefore needs a lower `backlog` or
+  `sudo sysctl -w kern.ipc.somaxconn=<n>`.
+  It also refuses when `max_sessions` plus a reserve of 64 exceeds the open-files limit
+  (`os_limits::open_files_limit()`, `ulimit -n`; unchecked on Windows). A stock macOS shell allows 256, so run
+  `ulimit -n 1064` or more first, or lower `max_sessions`. Connections above `max_sessions` are closed right after
+  accept; the log shows the first and then every 1000th.
 - `start()`: the signal handler, the accept coroutine and the worker threads, then returns immediately.
   Throws `std::logic_error` without `init_instance()`.
 - `stop()`: posts "close the acceptor + cancel the retry timer + close every session" to the accept strand.

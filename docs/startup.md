@@ -103,7 +103,7 @@ sequenceDiagram
 Windows, `--ip 127.0.0.1`, a config file with port 18765. The config path is shortened.
 
 ```
-[NetworkServer] configuration: ip=127.0.0.1 port=18765 threads=32 sid=0.0.11.1 timeout=5000ms log=info config=...\busy.json
+[NetworkServer] configuration: ip=127.0.0.1 port=18765 threads=32 sid=0.0.11.1 timeout=5000ms backlog=1024 max_sessions=1000 log=info config=...\busy.json
 [NetworkServer] phase 'config' up (3ms)
 [2026-12-09 01:19:56.537][NetworkServer][I][18980]logger started: level=info, console only
 [2026-12-09 01:19:56.537][NetworkServer][I][18980]phase 'logger' up (2ms)

@@ -4,7 +4,7 @@
 // file is; the file holds everything else.
 //
 //   command line   --ip <bind address>  --sid d.i.t.id  --config <file.json>
-//   file           log_config {level, dir, console}  listen_config {port, threads, session_timeout_ms}
+//   file           log_config {level, dir, console}  listen_config {port, threads, session_timeout_ms, backlog, max_sessions}
 //
 // The two never overlap, so there is no precedence to remember. An absent option or key keeps
 // the built-in default. Each server has its own file schema, <server>_config.proto in ProtoLib;
@@ -14,7 +14,7 @@
 // 나머지는 모두 파일에 있다.
 //
 //   명령줄   --ip <bind address>  --sid d.i.t.id  --config <file.json>
-//   파일     log_config {level, dir, console}  listen_config {port, threads, session_timeout_ms}
+//   파일     log_config {level, dir, console}  listen_config {port, threads, session_timeout_ms, backlog, max_sessions}
 //
 // 둘은 겹치지 않으므로 기억할 우선순위가 없다. 없는 옵션이나 키는 내장 기본값을 유지한다.
 // 서버마다 자기 파일 스키마가 있다. ProtoLib의 <server>_config.proto이고, 이 서버는
@@ -75,6 +75,9 @@ server_config load_config(int argc, char* const argv[]);
 // 두 쪽을 모두 검증하고 설정을 만든다. 잘못된 값을 모두 나열한 config_error를 던진다.
 server_config load_config(const command_line& cli, const config::lobby_config& file);
 
-// One line for the start-up log, e.g. "ip=0.0.0.0 port=10000 threads=8 sid=0.0.11.1 timeout=5000ms log=info".
-// 시작 로그용 한 줄, 예: "ip=0.0.0.0 port=10000 threads=8 sid=0.0.11.1 timeout=5000ms log=info".
+// One line for the start-up log, e.g.
+// "ip=0.0.0.0 port=10000 threads=8 sid=0.0.11.1 timeout=5000ms backlog=1024 max_sessions=1000 log=info".
+//
+// 시작 로그용 한 줄, 예:
+// "ip=0.0.0.0 port=10000 threads=8 sid=0.0.11.1 timeout=5000ms backlog=1024 max_sessions=1000 log=info".
 std::string describe(const server_config& c);

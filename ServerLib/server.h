@@ -25,6 +25,15 @@ struct server_options
     // 0은 임시 포트를 고른다 (server::port() 참고)
     std::uint16_t port = LISTEN_PORT;
     unsigned threads = 1; // clamped to at least 1 / 최소 1로 보정한다
+    // listen queue length. init_instance() throws when it is above the OS limit (see os_limits.h).
+    // listen 큐 길이. OS 한도보다 크면 init_instance()가 throw한다 (os_limits.h 참고).
+    int backlog = 1024;
+    // Most sessions at once; a connection above it is closed right after accept. init_instance()
+    // throws when the open-files limit (`ulimit -n`) cannot hold this many plus a small reserve.
+    //
+    // 동시 세션 최대 수. 이를 넘는 연결은 accept 직후 닫는다. 열린 파일 수 한도(`ulimit -n`)가 이만큼에
+    // 약간의 여유를 더한 수를 담지 못하면 init_instance()가 throw한다.
+    unsigned max_sessions = 1000;
     // This server's own sid. Its type decides which tunnel it serves; anycast CONNECTs for that
     // type are accepted with this value. Default: LOBBY instance 1.
     //
@@ -99,4 +108,7 @@ private:
     server_context ctx_;
     std::vector<std::thread> threads_;
     std::atomic<bool> stopping_{false};
+    // connections closed for exceeding max_sessions; touched only on the accept strand
+    // max_sessions를 넘어 닫은 연결 수. accept strand에서만 만진다
+    std::uint64_t rejected_ = 0;
 };

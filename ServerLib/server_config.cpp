@@ -13,13 +13,13 @@
 #include "common/lpn/wire.h"
 #include "common/server_define.h"
 
-const char* const SERVER_USAGE =
-    "usage: NetworkServer [--ip <address>] [--sid d.i.t.id] [--config <file.json>]\n"
-    "  --ip      address to listen on (default 0.0.0.0 = every interface)\n"
-    "  --sid     this server's identity, domain.idc.type.id (default 0.0.11.1)\n"
-    "  --config  environment file with the sections log_config {level, dir, console} and\n"
-    "            listen_config {port, threads, session_timeout_ms}; absent keys keep the defaults\n"
-    "            (see NetworkServer/lobby_config.example.json)\n";
+const char* const SERVER_USAGE = "usage: NetworkServer [--ip <address>] [--sid d.i.t.id] [--config <file.json>]\n"
+                                 "  --ip      address to listen on (default 0.0.0.0 = every interface)\n"
+                                 "  --sid     this server's identity, domain.idc.type.id (default 0.0.11.1)\n"
+                                 "  --config  environment file with the sections log_config {level, dir, console} and\n"
+                                 "            listen_config {port, threads, session_timeout_ms, backlog, "
+                                 "max_sessions}; absent keys keep the defaults\n"
+                                 "            (see NetworkServer/lobby_config.example.json)\n";
 
 // Only three options, all "--name value". Anything else is a typo, not a request for a default.
 // 옵션은 셋뿐이고 모두 "--name value" 꼴이다. 그 밖의 것은 오타이지 기본값 요청이 아니다.
@@ -150,6 +150,21 @@ server_config load_config(const command_line& cli, const config::lobby_config& f
             else
                 c.server.session_timeout = std::chrono::milliseconds(l.session_timeout_ms());
         }
+        if (l.has_backlog())
+        {
+            if (l.backlog() < 1 || l.backlog() > 65535)
+                problems.push_back("listen_config.backlog: must be 1..65535, got " + std::to_string(l.backlog()));
+            else
+                c.server.backlog = static_cast<int>(l.backlog());
+        }
+        if (l.has_max_sessions())
+        {
+            if (l.max_sessions() < 1 || l.max_sessions() > 1000000)
+                problems.push_back("listen_config.max_sessions: must be 1..1000000, got " +
+                                   std::to_string(l.max_sessions()));
+            else
+                c.server.max_sessions = l.max_sessions();
+        }
     }
 
     // --- file, section log_config -----------------------------------------------------------
@@ -196,7 +211,9 @@ std::string describe(const server_config& c)
     std::string text = "ip=" + c.server.ip + " port=" + std::to_string(c.server.port) +
                        " threads=" + std::to_string(c.server.threads) + " sid=" + c.server.sid.to_string() +
                        " timeout=" + std::to_string(c.server.session_timeout.count()) +
-                       "ms log=" + std::string(nslog::to_string(c.log.log_level));
+                       "ms backlog=" + std::to_string(c.server.backlog) +
+                       " max_sessions=" + std::to_string(c.server.max_sessions) +
+                       " log=" + std::string(nslog::to_string(c.log.log_level));
     if (!c.log.folder_name.empty())
         text += " log_dir=" + c.log.folder_name;
     if (!c.log.console)

@@ -99,6 +99,8 @@ void test_defaults()
     CHECK(c.server.threads >= 1);
     CHECK(c.server.sid.to_string() == "0.0.11.1");
     CHECK(c.server.session_timeout.count() == 5000);
+    CHECK(c.server.backlog == 1024);
+    CHECK(c.server.max_sessions == 1000);
     CHECK(c.log.log_level == nslog::level::info);
     CHECK(c.log.folder_name.empty());
     CHECK(c.config_path.empty());
@@ -108,15 +110,17 @@ void test_defaults()
 // 신원은 명령줄에서, 환경은 파일에서, 어느 쪽도 주지 않은 값은 기본값에서 온다.
 void test_command_line_and_file()
 {
-    const std::string path =
-        write_temp("strandwire_app_test.json",
-                   R"({"listen_config": {"port": 12345, "threads": 2}, "log_config": {"level": "debug"}})");
+    const std::string path = write_temp(
+        "strandwire_app_test.json",
+        R"({"listen_config": {"port": 12345, "threads": 2, "backlog": 512, "max_sessions": 77}, "log_config": {"level": "debug"}})");
     const args a{"--ip", "127.0.0.1", "--sid", "0.0.11.7", "--config", path.c_str()};
     const server_config c = load_config(a.argc(), a.argv());
     CHECK(c.server.ip == "127.0.0.1");               // command line / 명령줄
     CHECK(c.server.sid.to_string() == "0.0.11.7");   // command line / 명령줄
     CHECK(c.server.port == 12345);                   // file / 파일
     CHECK(c.server.threads == 2);                    // file / 파일
+    CHECK(c.server.backlog == 512);                  // file / 파일
+    CHECK(c.server.max_sessions == 77);              // file / 파일
     CHECK(c.log.log_level == nslog::level::debug);   // file / 파일
     CHECK(c.server.session_timeout.count() == 5000); // default: the file did not set it / 기본값: 파일에 없다
     CHECK(c.log.console);                            // default / 기본값
@@ -150,6 +154,32 @@ void test_rejections()
                                load_config(a.argc(), a.argv());
                            }),
                        "threads"));
+        std::filesystem::remove(path);
+    }
+    for (const char* bad : {"0", "65536"})
+    {
+        const std::string path = write_temp("strandwire_app_test_backlog.json",
+                                            std::string(R"({"listen_config": {"backlog": )") + bad + "}}");
+        const args a{"--config", path.c_str()};
+        const std::string e = config_error_of(
+            [&]
+            {
+                load_config(a.argc(), a.argv());
+            });
+        CHECK(contains(e, "backlog") && contains(e, bad));
+        std::filesystem::remove(path);
+    }
+    for (const char* bad : {"0", "1000001"})
+    {
+        const std::string path = write_temp("strandwire_app_test_max_sessions.json",
+                                            std::string(R"({"listen_config": {"max_sessions": )") + bad + "}}");
+        const args a{"--config", path.c_str()};
+        const std::string e = config_error_of(
+            [&]
+            {
+                load_config(a.argc(), a.argv());
+            });
+        CHECK(contains(e, "max_sessions") && contains(e, bad));
         std::filesystem::remove(path);
     }
     {
@@ -308,6 +338,8 @@ server_config quiet_config()
     server_config s;
     s.server.port = 0; // ephemeral / 임시 포트
     s.server.threads = 1;
+    s.server.backlog = test_support::TEST_BACKLOG;
+    s.server.max_sessions = test_support::TEST_MAX_SESSIONS;
     s.log.log_level = nslog::level::off;
     s.log.console = false;
     return s;
@@ -422,9 +454,9 @@ void test_failed_logger_fails_pre_init()
 // main()이 로드한 설정 그대로 앱이 돈다. 명령줄의 sid와 파일의 포트로 서버가 시작한다.
 void test_loaded_config_reaches_the_app()
 {
-    const std::string path =
-        write_temp("strandwire_app_test_app.json",
-                   R"({"listen_config": {"port": 0, "threads": 1}, "log_config": {"level": "off", "console": false}})");
+    const std::string path = write_temp(
+        "strandwire_app_test_app.json",
+        R"({"listen_config": {"port": 0, "threads": 1, "backlog": 128, "max_sessions": 100}, "log_config": {"level": "off", "console": false}})");
     const args a{"--ip", "127.0.0.1", "--sid", "0.0.11.7", "--config", path.c_str()};
     server_config c = load_config(a.argc(), a.argv());
     std::filesystem::remove(path);

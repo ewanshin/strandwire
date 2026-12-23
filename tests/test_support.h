@@ -58,4 +58,18 @@ inline void init()
 #endif
 }
 
+// listen queue length for tests that start a server. Every OS allows it; the server refuses to start
+// when its backlog is above the OS limit, and a stock macOS allows only 128.
+//
+// 서버를 띄우는 테스트의 listen 큐 길이. 어느 OS에서나 허용된다. 서버는 backlog가 OS 한도보다
+// 크면 시작을 거부하는데, 기본 설정의 macOS는 128만 허용한다.
+constexpr int TEST_BACKLOG = 128;
+
+// max_sessions for tests that start a server. The server refuses to start when the open-files limit
+// is below max_sessions plus 64, and a stock macOS shell allows only 256 (`ulimit -n`).
+//
+// 서버를 띄우는 테스트의 max_sessions. 서버는 열린 파일 수 한도가 max_sessions + 64보다 작으면 시작을
+// 거부하는데, 기본 설정의 macOS 셸은 256만 허용한다(`ulimit -n`).
+constexpr unsigned TEST_MAX_SESSIONS = 100;
+
 } // namespace test_support

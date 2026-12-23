@@ -45,6 +45,7 @@
     <ClInclude Include="..\common\utf8.h" />
     <ClInclude Include="..\common\console.h" />
     <ClInclude Include="..\common\error_text.h" />
+    <ClInclude Include="..\common\os_limits.h" />
     <ClInclude Include="..\common\lpn\wire.h" />
     <ClInclude Include="..\common\lpn\sid.h" />
     <ClInclude Include="..\common\lpn\frame.h" />
