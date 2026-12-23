@@ -423,8 +423,8 @@ logging unknown msgids, answering DATA on a closed tunnel with FAILED, and so on
 ### Session lifecycle (`ServerLib/session.cpp`)
 
 1. accept → `make_shared<session>` → `manager.add` → `start()`.
-2. `start()` launches the `run()` (receive loop) and `watchdog()` (timeout) coroutines on the strand.
-   Sending is a callback chain that `send()` starts.
+2. `start()` launches the `run()` (receive loop), `write_loop()` (send loop) and `watchdog()` (timeout) coroutines
+   on the strand. All three live until `close()`.
 3. `run()` repeats `read_frame` → `on_frame`. I/O errors and `protocol_error` converge on `close(reason)`.
 
 A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). A separate gateway would own this table.
@@ -439,18 +439,18 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 
 **Send-queue rules:**
 
-- `send()` enqueues and, if no write is in flight, calls `start_write()`. Over 256 queued buffers closes the connection.
-- `start_write()` moves up to `MAX_WRITE_BATCH` (64) queued buffers into `batch_` and writes them in one `async_write`.
-  One write per frame made `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
-- `on_write()` closes on error, otherwise starts the next write if frames were queued meanwhile.
-- The write uses `bind_immediate_executor(strand())`: a write that finishes inside the call completes inline instead
-  of posting the completion and waking another worker thread. Recursion ends within 256 / 64 writes.
-- Sending is a callback chain, not a coroutine. A send loop that waited on a timer cost a post per queued frame to
-  wake it; a loop spawned whenever the queue had emptied cost 21% of server CPU.
-- **`batch_` owns the bytes in flight**, because `close()` may clear the queue mid-write.
-- A coroutine that popped after its await touched an empty deque and crashed about one run in five.
+- `send()` enqueues and wakes `write_loop` by cancelling `write_signal_`, a timer that never expires.
+  Over 256 queued buffers closes the connection.
+- `write_loop` waits on that timer while the queue is empty. Spawning a new loop each time the queue had emptied
+  cost 21% of server CPU at 1000 sessions.
+- The write uses `bind_immediate_executor(strand())`: a write that finishes inside the call resumes the loop on
+  its strand instead of posting the completion and waking another worker thread.
+- `write_loop` sends up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per frame made
+  `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
+- `write_loop` **pops the buffers before awaiting** so the coroutine owns them, because `close()` may clear the queue mid-write.
+- Popping after the await touched an empty deque and crashed about one run in five.
   The regression test is `test_close_during_write` in `smoke_test`.
-- Never assume a container's state across a co_await or an async completion.
+- Never assume a container's state across a co_await.
 
 `close()` is idempotent: cancels the watchdog timer, closes the socket, clears the queue and the tunnel table,
 removes the session from the map. The object is freed once the map and the running coroutines drop their references.

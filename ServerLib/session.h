@@ -8,8 +8,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <system_error>
-#include <vector>
 
 #include <asio.hpp>
 #include <google/protobuf/message.h>
@@ -118,12 +116,12 @@ private:
     // receive loop: read_frame -> on_frame until closed
     // 수신 루프: 닫힐 때까지 read_frame -> on_frame
     asio::awaitable<void> run();
-    // writes up to MAX_WRITE_BATCH queued frames in one async_write; no write may be in flight
-    // 큐의 프레임을 async_write 한 번에 최대 MAX_WRITE_BATCH개 쓴다. 진행 중인 쓰기가 없어야 한다
-    void start_write();
-    // completion of start_write(): closes on error, else writes what was queued meanwhile
-    // start_write()의 완료: 오류면 닫고, 아니면 그 사이에 쌓인 것을 쓴다
-    void on_write(std::error_code ec);
+    // send loop for the whole session: drains send_queue_, up to MAX_WRITE_BATCH frames per
+    // async_write, and waits on write_signal_ while it is empty
+    //
+    // 세션 내내 도는 송신 루프: send_queue_를 async_write 한 번에 최대 MAX_WRITE_BATCH 프레임씩 비우고,
+    // 비어 있는 동안 write_signal_을 기다린다
+    asio::awaitable<void> write_loop();
     // closes the session after session_timeout without input
     // session_timeout 동안 입력이 없으면 세션을 닫는다
     asio::awaitable<void> watchdog();
@@ -162,16 +160,10 @@ private:
     // drives watchdog(); cancelled by close()
     // watchdog()을 움직인다. close()가 취소한다
     asio::steady_timer watchdog_timer_;
-    // encoded packets waiting for the next write
-    // 다음 쓰기를 기다리는 인코딩된 패킷
+    // never expires; send() and close() cancel it to wake write_loop()
+    // 만료되지 않는다. send()와 close()가 취소해 write_loop()를 깨운다
+    asio::steady_timer write_signal_;
+    // encoded packets waiting for write_loop
+    // write_loop를 기다리는 인코딩된 패킷
     std::deque<lpn::shared_buffer> send_queue_;
-    // a write started by start_write() has not completed yet
-    // start_write()가 시작한 쓰기가 아직 끝나지 않았다
-    bool writing_ = false;
-    // the frames of the write in flight; owns their bytes until on_write()
-    // 진행 중인 쓰기의 프레임. on_write()까지 그 바이트를 소유한다
-    std::vector<lpn::shared_buffer> batch_;
-    // views into batch_, the buffer sequence handed to async_write
-    // batch_를 가리키는 뷰. async_write에 넘기는 버퍼 시퀀스
-    std::vector<asio::const_buffer> views_;
 };
