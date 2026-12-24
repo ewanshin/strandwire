@@ -61,8 +61,8 @@ Performance
 - Above 4M, 8 client processes run out of CPU, so the load is split over 16.
 - Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
 - 77% of server CPU is inside the kernel's `writev` (perf profile at 1M).
-- On macOS the server keeps every session at 500k and loses some above it. With 4 and 8 threads the loopback
-  interface also drops packets.
+- On macOS the server keeps every session at 500k. Above it, more than one thread loses most sessions on loopback;
+  the cause is not yet known.
 - No comparison with other servers has been made.
 
 Method, all thread counts and the macOS results: [`docs/benchmark.md`](docs/benchmark.md).

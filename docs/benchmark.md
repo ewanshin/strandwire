@@ -175,12 +175,19 @@ thread count, and 4M with 1, 4 and 8.
 
 ## Known issues
 
-- On macOS, 4 and 8 server threads lose packets on loopback. `netstat -I lo0 -b` counted 6,000 to 9,000 packets per
-  20 s run (1000 sessions, 1M) that `lo0` sent but never received; 1 thread lost none in three runs. TCP recovers a
-  lost segment by its retransmission timer (`net.inet.tcp.rtt_min` 100 ms), and a session that receives about
-  1000 frames per second overflows its 256-frame queue in that time. That matches the idle CPU, the second-long p99
-  and the `send queue overflow` closes. Raising `net.link.generic.system.rcvq_maxlen` from 256 to 4096 did not
-  reduce the loss, so the drop point is not known. The same load on Linux kept every session.
+- On macOS, more than one server thread loses sessions above 500k on loopback. The cause is not known.
+  Observations at 1000 sessions, 20 s per run:
+  - 1 thread kept every session up to 800k and lost 3% to 12% at 1M.
+  - At 500k, where every thread count keeps up, 8 threads used 8 times the kernel CPU of 1 thread (80 s and 10 s
+    per run) for the same messages.
+  - With 8 threads, `lo0` sent 3,700 to 12,500 packets per run that it never received (`netstat -I lo0 -b`,
+    Opkts minus Ipkts). 1 and 2 threads lost none. 4 threads lost none in two runs and 9,181 in one.
+  - 2 and 4 threads also lost sessions in runs without packet loss, by `timeout` and `send queue overflow`.
+  - During a collapse the server and the clients sat mostly idle in `kevent` (spindump).
+  - Clamping the clients to the `utility` QoS (`taskpolicy -c utility`) did not help, and neither did 500 or 700
+    sessions at the same msg/s with 8 threads.
+  - Raising `net.link.generic.system.rcvq_maxlen` from 256 to 4096 did not reduce the packet loss.
+  - The same loads on Linux kept every session.
 - On macOS a write sometimes fails with `no_buffer_space` (`ENOBUFS`) under this load. The server retries it after
   10 ms instead of closing the session (`docs/architecture.md`, send-queue rules).
 - On macOS, several processes connecting at the same instant got `connection reset by peer` for some sessions.
