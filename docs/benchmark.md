@@ -206,4 +206,4 @@ thread count, and 4M with 1, 4 and 8.
   them did not. A `backlog` above the OS limit makes the server refuse to start (exit code 2), so a stock macOS
   (limit 128) needs a lower `backlog` or a raised limit; a burst of 1000 needs both at 1024 or more.
   `tools/bench.sh` keeps starting the client processes 0.25 s apart, so the tables above do not show this.
-  `netstat -s` showed only zero counters on this machine, so the kernel path is inferred, not observed.
+  `netstat -s` without sudo showed only zero counters, so the kernel path is inferred, not observed.
