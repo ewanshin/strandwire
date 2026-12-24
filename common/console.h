@@ -281,7 +281,9 @@ private:
         if (::poll(&pfd, 1, 20) > 0)
         { // escape sequence: swallow it / 이스케이프 시퀀스: 버린다
             char rest[8];
-            (void)::read(STDIN_FILENO, rest, sizeof(rest));
+            // glibc marks read() warn_unused_result, and a (void) cast does not silence it in GCC
+            // glibc는 read()에 warn_unused_result를 붙이고, GCC에서는 (void) 캐스트로 경고가 꺼지지 않는다
+            [[maybe_unused]] const auto n = ::read(STDIN_FILENO, rest, sizeof(rest));
             return false;
         }
         return true;

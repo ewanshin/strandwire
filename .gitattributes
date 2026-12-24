@@ -3,6 +3,11 @@
 ###############################################################################
 * text=auto
 
+# Shell scripts run in Linux and macOS straight from a copy of a Windows working tree, and gofmt reports
+# CRLF files as unformatted: keep both LF everywhere.
+*.sh text eol=lf
+*.go text eol=lf
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

@@ -53,6 +53,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 
 - Building directly on `/mnt/<drive>` (the Windows file system) is very slow. Copy into the WSL home first.
 - `.vs` is locked by Visual Studio; exclude it from the copy.
+- Shell scripts and Go sources are checked out with LF on every OS (`.gitattributes`), so the copy runs as is.
 - Calling WSL from PowerShell mangles `$` variables and quotes. Put the script in a file and run
   `wsl.exe -d Ubuntu -- bash /mnt/c/.../script.sh`.
 - `sudo` needs a password and cannot be automated. The user installs packages themselves.

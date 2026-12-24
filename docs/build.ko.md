@@ -53,6 +53,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 
 - `/mnt/<drive>`(Windows 파일 시스템)에서 직접 빌드하면 매우 느리다. 먼저 WSL 홈으로 복사한다.
 - `.vs`는 Visual Studio가 잠그고 있다. 복사에서 제외한다.
+- 셸 스크립트와 Go 소스는 모든 OS에서 LF로 체크아웃된다(`.gitattributes`). 그래서 복사본을 그대로 실행할 수 있다.
 - PowerShell에서 WSL을 부르면 `$` 변수와 따옴표가 깨진다. 스크립트를 파일에 두고
   `wsl.exe -d Ubuntu -- bash /mnt/c/.../script.sh`로 실행한다.
 - `sudo`는 비밀번호가 필요해 자동화할 수 없다. 패키지는 사용자가 직접 설치한다.
