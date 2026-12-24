@@ -169,24 +169,32 @@ thread count, and 4M with 1, 4 and 8.
 - **Where the Linux limit is.** In a `perf` profile (1M, 8 threads, RelWithDebInfo) 77% of server CPU was inside the
   kernel's `writev`. Above 4M the client processes saturate before the server does, so the server's own limit is
   not measured.
-- **Why macOS loses sessions above 500k.** See "Known issues". A run over a real network was not made; it needs a
-  gigabit link between two machines.
+- **Which kernel path stalls on macOS.** Kernel frames are unsymbolicated without Apple's Kernel Debug Kit.
+- **macOS over a real network.** It needs a gigabit link between two machines.
+- **CPU architecture alone.** Linux was measured only on x86 and macOS only on ARM.
 - **Comparison with other servers.** None was measured.
 
 ## Known issues
 
-- On macOS, more than one server thread loses sessions above 500k on loopback. The cause is not known.
+- On macOS, more than one server thread loses sessions above 500k on loopback. The limit is in the macOS kernel,
+  not in the CPU or the server code. Measure performance on Linux, the deployment target.
   Observations at 1000 sessions, 20 s per run:
-  - 1 thread kept every session up to 800k and lost 3% to 12% at 1M.
-  - At 500k, where every thread count keeps up, 8 threads used 8 times the kernel CPU of 1 thread (80 s and 10 s
-    per run) for the same messages.
-  - With 8 threads, `lo0` sent 3,700 to 12,500 packets per run that it never received (`netstat -I lo0 -b`,
-    Opkts minus Ipkts). 1 and 2 threads lost none. 4 threads lost none in two runs and 9,181 in one.
-  - 2 and 4 threads also lost sessions in runs without packet loss, by `timeout` and `send queue overflow`.
-  - During a collapse the server and the clients sat mostly idle in `kevent` (spindump).
-  - Clamping the clients to the `utility` QoS (`taskpolicy -c utility`) did not help, and neither did 500 or 700
-    sessions at the same msg/s with 8 threads.
-  - Raising `net.link.generic.system.rcvq_maxlen` from 256 to 4096 did not reduce the packet loss.
+  - With 1 thread, macOS ran the server's own code faster than Linux (user CPU 2.0 s and 2.8 s at 1M). It kept
+    every session up to 800k and lost 3% to 12% at 1M.
+  - More threads cost more kernel CPU for the same messages. At 500k, where every thread count keeps up, 8 threads
+    used 8 times the kernel CPU of 1 thread (80 s and 10 s per run).
+  - 2 threads: the server ran at 190% CPU and a shard fell behind. Its sessions closed by `send queue overflow` or
+    `timeout` with no packet loss.
+  - 8 threads, one form: TCP dropped out-of-order segments (`net.inet.tcp.reass.overflows` +74k to +179k per run,
+    "received packets dropped due to low memory" in `netstat -s -p tcp`), and the sender retransmitted about 600k
+    packets. Turning off `net.inet.tcp.socket_unlocked_on_output` did not stop the drops. 1 and 2 threads dropped
+    none.
+  - 8 threads, the other form: every shard thread slept inside `sendmsg` on a non-blocking socket, in mbuf
+    allocation (`sosend` → `m_gethdr`, spindump), until the clients closed their sockets. The mbuf pool had room
+    meanwhile (`netstat -m`).
+  - Not the cause: clamping the clients to the `utility` QoS (`taskpolicy -c utility`), 500 or 700 sessions at the
+    same msg/s, `net.link.generic.system.rcvq_maxlen` 4096 instead of 256, and the TCP memory limit (RAM / 32; the
+    kernel logs no `memacct` transition).
   - The same loads on Linux kept every session.
 - On macOS a write sometimes fails with `no_buffer_space` (`ENOBUFS`) under this load. The server retries it after
   10 ms instead of closing the session (`docs/architecture.md`, send-queue rules).

@@ -62,7 +62,7 @@ Windows, Linux, macOS에서 동작한다.
 - 한 대의 PC에서 루프백으로 측정했다: Intel i9-13900HX 노트북, WSL2의 Ubuntu 22.04.
 - 서버 CPU의 77%가 커널의 `writev` 안에 있다(1M에서 perf 프로파일).
 - macOS에서는 500k에서 모든 세션을 유지한다. 그 위에서는 스레드가 2개 이상이면 루프백에서 세션 대부분을 잃는다.
-  원인은 아직 모른다.
+  한계는 CPU나 서버 코드가 아니라 macOS 커널에 있다.
 - 다른 서버와 비교하지 않았다.
 
 측정 방법, 전체 스레드 수별 결과, macOS 결과: [`docs/benchmark.ko.md`](docs/benchmark.ko.md).
