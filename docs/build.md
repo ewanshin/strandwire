@@ -23,6 +23,8 @@ ctest --preset windows-msvc
 ```
 
 - Output: `build/<preset>/bin/`.
+- These presets build Debug. Each has a Release twin with `-release` appended: `windows-msvc-release`,
+  `linux-release`, `macos-release`. Measure performance with those.
 - Single test: `ctest --preset windows-msvc -R smoke_test --output-on-failure`.
 - The first build compiles protobuf and protoc from source: about 180 targets, a few extra minutes.
 - The protobuf `cmake_minimum_required` deprecation warning under CMake 4 is harmless.

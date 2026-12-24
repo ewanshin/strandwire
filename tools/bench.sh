@@ -12,8 +12,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 case "$(uname -s)" in
-    Darwin) bin="$root/build/macos/bin" ;;
-    *) bin="$root/build/linux/bin" ;;
+    Darwin) bin="$root/build/macos-release/bin" ;;
+    *) bin="$root/build/linux-release/bin" ;;
 esac
 threads="1 2 4 8"
 sessions="100 300 1000"

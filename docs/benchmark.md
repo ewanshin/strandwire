@@ -15,6 +15,8 @@ Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and
 - `--clients K` splits the sessions over K `DummyClient` processes, started 0.25 s apart, with disjoint
   `--first-index` ranges. One process is single-threaded and becomes the bottleneck first.
 - The script raises the open file limit to 10240 (macOS defaults to 256, about 250 sessions).
+- `--bin` defaults to the Release preset's output (`build/linux-release/bin`, `build/macos-release/bin`). The tables
+  below were measured with the Debug presets (see "Environments").
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]

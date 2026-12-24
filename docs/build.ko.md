@@ -23,6 +23,8 @@ ctest --preset windows-msvc
 ```
 
 - 출력: `build/<preset>/bin/`.
+- 이 프리셋들은 Debug로 빌드한다. 각각 이름 뒤에 `-release`를 붙인 Release 짝이 있다: `windows-msvc-release`,
+  `linux-release`, `macos-release`. 성능은 이것으로 잰다.
 - 테스트 하나만: `ctest --preset windows-msvc -R smoke_test --output-on-failure`.
 - 첫 빌드는 protobuf와 protoc를 소스에서 컴파일한다. 약 180개 타깃, 몇 분이 더 걸린다.
 - CMake 4에서 나오는 protobuf의 `cmake_minimum_required` deprecation 경고는 무해하다.

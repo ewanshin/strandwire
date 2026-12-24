@@ -15,6 +15,8 @@
 - `--clients K`는 세션을 `DummyClient` 프로세스 K개에 나눈다. 프로세스는 0.25초 간격으로 시작하고 `--first-index`
   범위가 겹치지 않는다. 프로세스 하나는 단일 스레드라서 먼저 병목이 된다.
 - 스크립트는 열린 파일 한도를 10240으로 올린다(macOS 기본값 256이면 세션 약 250개).
+- `--bin`의 기본값은 Release 프리셋의 출력(`build/linux-release/bin`, `build/macos-release/bin`)이다. 아래 표는
+  Debug 프리셋으로 쟀다("환경").
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
