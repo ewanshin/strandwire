@@ -170,6 +170,73 @@ Same settings as the Linux runs: 8 client processes, 20 s per run, 3 runs per ce
 Some sessions did not log in in at least one run at 1M with 2, 4 and 8 threads, 2M with 4 and 8, 3M with any
 thread count, and 4M with 1, 4 and 8.
 
+## Comparison with other implementations
+
+Four chat servers written the usual way in other stacks, measured with the same client and loads on the same
+machine on the same day (`docs/specs/bench-servers.md`). 1000 sessions, 8 client processes, 20 s per run, 3 runs per
+cell. `NetworkServer` was measured again in the same session.
+
+| Server | Shape |
+|---|---|
+| `NetworkServer` | One `io_context` per thread (shards), up to 64 frames per `writev` |
+| Rust tokio | Reader and writer task per connection, `BufWriter`, flush when the queue is empty |
+| Go | Reader and writer goroutine per connection, `bufio.Writer`, flush when the channel is empty |
+| asio example | asio's `chat_server` shape: one `io_context` for all threads, strand per session, one `async_write` per frame |
+| Node.js | One event loop, `socket.write` per frame |
+
+Sessions still connected at the end (fewest over 3 runs; 1000 = all kept):
+
+| Server | Threads | 500k | 1M | 2M | 3M | 4M |
+|---|---|---|---|---|---|---|
+| `NetworkServer` | 1 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| `NetworkServer` | 2 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| `NetworkServer` | 4 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| `NetworkServer` | 8 | 1000 | 1000 | 1000 | 1000 | 890 |
+| Rust tokio | 1 | 1000 | 1000 | 668 | 392 | 378 |
+| Rust tokio | 2 | 1000 | 1000 | 1000 | 1000 | 661 |
+| Rust tokio | 4 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| Rust tokio | 8 | 1000 | 1000 | 1000 | 1000 | 366 |
+| Go | 1 | 890 | 560 | 264 | 204 | 290 |
+| Go | 2 | 1000 | 1000 | 988 | 950 | 867 |
+| Go | 4 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| Go | 8 | 1000 | 1000 | 1000 | 1000 | 1000 |
+| asio example | 1 | 467 | 339 | 268 | 216 | 158 |
+| asio example | 2 | 503 | 471 | 368 | 259 | 277 |
+| asio example | 4 | 773 | 541 | 397 | 387 | 278 |
+| asio example | 8 | 736 | 247 | 445 | 345 | 274 |
+| Node.js | 1 | 1000 | 1000 | 1000 | 1000 | 964 |
+
+At 1M (interval 1000 ms):
+
+| Server | Threads | Throughput msg/s | Latency p50 | Latency p99 | Server CPU | Connected |
+|---|---|---|---|---|---|---|
+| `NetworkServer` | 1 | 962,718 | 2.6 ms | 8.0 ms | 88% | 1000 |
+| `NetworkServer` | 4 | 962,554 | 0.9 ms | 3.4 ms | 222% | 1000 |
+| Rust tokio | 1 | 962,324 | 13.7 ms | 60.6 ms | 99% | 1000 |
+| Rust tokio | 4 | 962,800 | 0.7 ms | 2.8 ms | 203% | 1000 |
+| Go | 1 | 388,367 | 78.4 ms | 563.6 ms | 98% | 560 |
+| Go | 4 | 963,176 | 1.3 ms | 5.7 ms | 279% | 1000 |
+| asio example | 1 | 164,328 | 20.1 ms | 591.3 ms | 93% | 339 |
+| asio example | 4 | 400,712 | 9.8 ms | 287.9 ms | 327% | 541 |
+| Node.js | 1 | 464,234 | 1,204.7 ms | 7,508.7 ms | 87% | 1000 |
+
+Server memory over all loads (`VmHWM`):
+
+| `NetworkServer` | Rust tokio | Go | asio example | Node.js |
+|---|---|---|---|---|
+| 14-18 MB | 21-29 MB | 33-54 MB | 8-13 MB | 138-145 MB |
+
+- One thread separates the servers most. `NetworkServer` kept every session up to 4M, Rust up to 1M. Go and the
+  asio example lost sessions at 500k.
+- With 4 threads `NetworkServer`, Rust and Go kept every session up to 4M, with p50 near 1 ms at 1M.
+- At 4M the client processes reach 100% CPU. The lost sessions there vary between runs: an earlier Rust run with
+  64 KiB buffers kept all 1000 at 2, 4 and 8 threads. Those cells do not rank the servers.
+- The asio example lost sessions at every load and thread count. One `async_write` per frame and one shared
+  `io_context` are what write batching and the shard model replace (`docs/architecture.md`).
+- Node.js kept its sessions but fell behind: at 500k p50 was 644 ms and throughput 447,760. The 256-frame rule
+  counts frames not yet handed to the kernel, so it did not trigger.
+- Go and Rust use their default buffer sizes (4 KiB and 8 KiB per direction). With 64 KiB they used 100-200 MB.
+
 ## What this shows
 
 - Throughput matches N² while the server keeps up: 10k at 100 sessions, 90k at 300 sessions.
@@ -193,7 +260,8 @@ thread count, and 4M with 1, 4 and 8.
 - **Which kernel path stalls on macOS.** Kernel frames are unsymbolicated without Apple's Kernel Debug Kit.
 - **macOS over a real network.** It needs a gigabit link between two machines.
 - **CPU architecture alone.** Linux was measured only on x86 and macOS only on ARM.
-- **Comparison with other servers.** None was measured.
+- **Other servers tuned for this load.** The comparison servers are written the usual way, not optimised.
+- **Other servers on macOS.** The comparison ran on Linux only.
 
 ## Known issues
 

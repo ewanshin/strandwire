@@ -200,7 +200,7 @@ impl Session {
 }
 
 async fn read_loop(session: &mut Session, rd: OwnedReadHalf) {
-    let mut r = BufReader::with_capacity(64 * 1024, rd);
+    let mut r = BufReader::new(rd);
     loop {
         let Ok(n) = r.read_u32().await else {
             return;
@@ -221,7 +221,7 @@ async fn read_loop(session: &mut Session, rd: OwnedReadHalf) {
 // Writes everything queued, then flushes once.
 // 큐에 든 것을 모두 쓰고 한 번 flush한다.
 async fn write_loop(mut rx: mpsc::Receiver<Bytes>, wr: OwnedWriteHalf) {
-    let mut w = BufWriter::with_capacity(64 * 1024, wr);
+    let mut w = BufWriter::new(wr);
     while let Some(f) = rx.recv().await {
         if w.write_all(&f).await.is_err() {
             return;

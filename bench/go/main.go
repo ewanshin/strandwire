@@ -169,7 +169,7 @@ func (s *session) close() {
 // Writes everything queued, then flushes once.
 // 큐에 든 것을 모두 쓰고 한 번 flush한다.
 func (s *session) writeLoop() {
-	w := bufio.NewWriterSize(s.conn, 64*1024)
+	w := bufio.NewWriter(s.conn)
 	for {
 		select {
 		case f := <-s.out:
@@ -195,7 +195,7 @@ func (s *session) writeLoop() {
 
 func (s *session) readLoop() {
 	defer s.close()
-	r := bufio.NewReaderSize(s.conn, 64*1024)
+	r := bufio.NewReader(s.conn)
 	var header [4]byte
 	for {
 		if _, err := io.ReadFull(r, header[:]); err != nil {

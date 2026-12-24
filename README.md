@@ -63,7 +63,9 @@ Performance
 - 77% of server CPU is inside the kernel's `writev` (perf profile at 1M).
 - On macOS the server keeps every session at 500k. Above it, more than one thread loses most sessions on loopback.
   The limit is in the macOS kernel, not the CPU or the server code.
-- No comparison with other servers has been made.
+- With one thread it keeps every session up to 4M; Rust tokio keeps them up to 1M and Go loses some at 500k.
+  With 4 threads Rust and Go also keep every session up to 4M
+  ([comparison](docs/benchmark.md#comparison-with-other-implementations)).
 
 Method, all thread counts and the macOS results: [`docs/benchmark.md`](docs/benchmark.md).
 

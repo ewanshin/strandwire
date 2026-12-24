@@ -22,6 +22,7 @@
 - protobuf: 각 언어에서 흔히 쓰는 라이브러리로 요청을 파싱하고 답을 인코딩한다. 브로드캐스트는 한 번 인코딩한다.
 - 송신 큐: 세션당 최대 256 프레임. 하나 더 오면 연결을 닫는다. `NetworkServer`와 같다.
 - `TCP_NODELAY`를 켠다. `NetworkServer`와 같다.
+- 읽기·쓰기 버퍼는 언어의 기본 크기다(Go `bufio` 4 KiB, Rust `BufReader`/`BufWriter` 8 KiB).
 - SIGINT와 SIGTERM은 프로세스를 끝낸다. `tools/bench.sh`는 SIGINT로 서버를 멈추고, 스크립트의 백그라운드 작업은 SIGINT가 무시된 채로 시작하므로 서버마다 자기 핸들러를 둔다.
 - 뺀 것: 5초 타임아웃, DISCONNECT, FAILED, 설정 파일, 로그.
 
