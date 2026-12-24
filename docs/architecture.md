@@ -452,6 +452,10 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 - `flush()` calls `start_write()`: up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per
   frame made `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
 - `on_write()` closes on error, otherwise writes what was queued meanwhile at once.
+- Except `no_buffer_space` (`ENOBUFS`, seen on macOS loopback under load): the kernel is short of memory, and
+  asio has no readiness event for it. `retry_write()` drops the bytes already sent from the views and writes the
+  rest after `WRITE_RETRY_DELAY` (10 ms). Still failing `WRITE_RETRY_LIMIT` (1 s) after the first failure closes.
+  Meanwhile `send()` only queues, so the 256 limit still applies.
 - The write uses `bind_immediate_executor(executor())`: a write that finishes inside the call completes there
   instead of posting. Recursion ends within 256 / 64 writes.
 - Do not write inside `send()`. Tried: the sending thread then wrote to every recipient itself, one frame per
@@ -463,7 +467,7 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 - `shard::broadcast_local()` may close a session (queue overflow) while it walks the map, so `shard::remove()`
   defers the erase until the loop ends.
 
-`close()` is idempotent: cancels the watchdog timer, closes the socket, clears the queue and the tunnel table,
+`close()` is idempotent: cancels the watchdog and retry timers, closes the socket, clears the queue and the tunnel table,
 removes the session from its shard's map. The object is freed once the map, the running coroutines and a write in
 flight drop their references.
 

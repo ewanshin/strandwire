@@ -24,7 +24,8 @@ session::session(socket_type socket, session_manager& manager, shard& home, cons
       ctx_(ctx),
       id_(manager.next_session_id()),
       last_recv_(std::chrono::steady_clock::now()),
-      watchdog_timer_(socket_.get_executor())
+      watchdog_timer_(socket_.get_executor()),
+      retry_timer_(socket_.get_executor())
 {
     std::error_code ec;
     // Chat packets are small and latency matters more than throughput: disable Nagle.
@@ -384,25 +385,41 @@ void session::start_write()
     }
     for (const auto& b : batch_)
         views_.push_back(asio::buffer(*b));
+    write_views();
+}
+
+void session::write_views()
+{
     // A write to a socket with room in its buffer finishes inside the call. By default asio then
     // posts the completion; the immediate executor runs on_write() right here instead. Recursion
     // stays shallow: nothing else runs on this thread meanwhile, so it ends within
-    // MAX_SEND_QUEUE / MAX_WRITE_BATCH writes.
+    // MAX_SEND_QUEUE / MAX_WRITE_BATCH writes. A retry starts from the timer, not from here.
     //
     // 소켓 버퍼에 자리가 있으면 쓰기는 호출 안에서 끝난다. asio는 기본적으로 그 완료를 post한다.
     // 즉시 완료 실행기는 대신 on_write()를 이 자리에서 실행한다. 재귀는 얕다: 그동안 이 스레드에서
-    // 다른 것이 돌지 않으므로 MAX_SEND_QUEUE / MAX_WRITE_BATCH번 쓰기 안에 끝난다.
+    // 다른 것이 돌지 않으므로 MAX_SEND_QUEUE / MAX_WRITE_BATCH번 쓰기 안에 끝난다. 재시도는 여기가
+    // 아니라 타이머에서 시작한다.
     asio::async_write(socket_, views_,
                       asio::bind_immediate_executor(executor(),
-                                                    [self = shared_from_this()](std::error_code ec, std::size_t)
+                                                    [self = shared_from_this()](std::error_code ec, std::size_t n)
                                                     {
-                                                        self->on_write(ec);
+                                                        self->on_write(ec, n);
                                                     }));
 }
 
-void session::on_write(std::error_code ec)
+void session::on_write(std::error_code ec, std::size_t written)
 {
     writing_ = false;
+    // ENOBUFS is a shortage of kernel memory, not a broken connection, and asio has no readiness
+    // event to wait for, so the session waits itself.
+    //
+    // ENOBUFS는 연결이 깨진 것이 아니라 커널 메모리가 모자란 것이다. asio에는 기다릴 준비 완료
+    // 이벤트가 없으므로 세션이 직접 기다린다.
+    if (ec == asio::error::no_buffer_space && open_)
+    {
+        retry_write(written);
+        return;
+    }
     if (ec)
     {
         // aborted = close() cancelled the write
@@ -411,19 +428,68 @@ void session::on_write(std::error_code ec)
             close(netsys::describe(ec));
         return;
     }
+    retry_since_.reset();
     // Frames queued while the write was in flight have waited long enough: write them now.
     // 쓰기가 진행되는 동안 쌓인 프레임은 충분히 기다렸다. 지금 쓴다.
     if (open_ && !send_queue_.empty())
         start_write();
 }
 
-// Tears the connection down exactly once. Cancelling the socket and the timer makes the pending
-// async operations of run(), watchdog() and a write in flight complete with operation_aborted, so
-// they end and release their `self` references; removing the shard's map entry releases the last
-// one. The tunnel table is cleared so a late DATA cannot be routed.
+void session::retry_write(std::size_t written)
+{
+    // The failed write may have sent part of the batch. Sending those bytes again would corrupt the
+    // stream, so drop them from the views and keep only the rest.
+    //
+    // 실패한 쓰기가 묶음의 일부를 이미 보냈을 수 있다. 그 바이트를 다시 보내면 스트림이 깨지므로
+    // 뷰에서 빼고 나머지만 남긴다.
+    auto done = views_.begin();
+    while (done != views_.end() && written >= done->size())
+    {
+        written -= done->size();
+        ++done;
+    }
+    views_.erase(views_.begin(), done);
+    if (written > 0)
+        views_.front() += written;
+    if (views_.empty())
+    {
+        on_write({}, 0);
+        return;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!retry_since_)
+    {
+        retry_since_ = now;
+        server_log.debug("[session ", id_, "] write: no buffer space, retrying");
+    }
+    else if (now - *retry_since_ > WRITE_RETRY_LIMIT)
+    {
+        close("no buffer space");
+        return;
+    }
+
+    // Until the retry runs, send() only queues and flush() does nothing.
+    // 재시도가 돌 때까지 send()는 큐에 넣기만 하고 flush()는 아무것도 하지 않는다.
+    writing_ = true;
+    retry_timer_.expires_after(WRITE_RETRY_DELAY);
+    retry_timer_.async_wait(
+        [self = shared_from_this()](std::error_code ec)
+        {
+            // cancelled = close()
+            // 취소됨 = close()
+            if (!ec && self->open_)
+                self->write_views();
+        });
+}
+
+// Tears the connection down exactly once. Cancelling the socket and the timers makes the pending
+// async operations of run(), watchdog(), a write in flight and a write retry complete with
+// operation_aborted, so they end and release their `self` references; removing the shard's map entry
+// releases the last one. The tunnel table is cleared so a late DATA cannot be routed.
 //
-// 연결을 정확히 한 번 내린다. 소켓과 타이머를 취소하면 run(), watchdog(), 진행 중인 쓰기의 대기 중인
-// 비동기 작업이 operation_aborted로 완료되고, 그것들이 끝나며 `self` 참조를 놓는다. 샤드의 맵 항목을
+// 연결을 정확히 한 번 내린다. 소켓과 타이머들을 취소하면 run(), watchdog(), 진행 중인 쓰기, 쓰기 재시도의
+// 대기 중인 비동기 작업이 operation_aborted로 완료되고, 그것들이 끝나며 `self` 참조를 놓는다. 샤드의 맵 항목을
 // 지우면 마지막 참조가 풀린다. 늦게 온 DATA가 라우팅되지 않도록 터널 표를 비운다.
 void session::close(std::string_view reason)
 {
@@ -433,6 +499,7 @@ void session::close(std::string_view reason)
 
     std::error_code ec;
     watchdog_timer_.cancel();
+    retry_timer_.cancel();
     socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
     socket_.close(ec);
     send_queue_.clear();

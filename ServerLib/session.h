@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -59,6 +60,15 @@ public:
     // async_write 한 번이 큐에서 꺼내는 최대 프레임 수. 64는 asio가 writev/WSASend 한 번에 넘기는
     // 최대 버퍼 수이므로, 더 크게 잡아도 어차피 나뉜다.
     static constexpr std::size_t MAX_WRITE_BATCH = 64;
+    // A write that fails with no_buffer_space (ENOBUFS: the kernel has no memory for socket data,
+    // seen on macOS loopback under load) is tried again after WRITE_RETRY_DELAY. The session closes
+    // when it still fails WRITE_RETRY_LIMIT after the first failure.
+    //
+    // no_buffer_space(ENOBUFS: 커널에 소켓 데이터를 담을 메모리가 없다. 부하 중인 macOS loopback에서
+    // 보였다)로 실패한 쓰기는 WRITE_RETRY_DELAY 뒤에 다시 시도한다. 첫 실패부터 WRITE_RETRY_LIMIT가
+    // 지나도 실패하면 세션을 닫는다.
+    static constexpr std::chrono::milliseconds WRITE_RETRY_DELAY{10};
+    static constexpr std::chrono::milliseconds WRITE_RETRY_LIMIT{1000};
 
     // socket must already run on home's io_context
     // socket은 이미 home의 io_context 위에 있어야 한다
@@ -134,9 +144,17 @@ private:
     // writes up to MAX_WRITE_BATCH queued frames in one async_write; no write may be in flight
     // 큐의 프레임을 async_write 한 번에 최대 MAX_WRITE_BATCH개 쓴다. 진행 중인 쓰기가 없어야 한다
     void start_write();
-    // completion of start_write(): closes on error, else writes what was queued meanwhile
-    // start_write()의 완료: 오류면 닫고, 아니면 그 사이에 쌓인 것을 쓴다
-    void on_write(std::error_code ec);
+    // one async_write of views_; completes in on_write()
+    // views_를 async_write 한 번으로 쓴다. on_write()에서 완료된다
+    void write_views();
+    // completion of write_views(): retries on no_buffer_space, closes on any other error, else writes
+    // what was queued meanwhile
+    //
+    // write_views()의 완료: no_buffer_space면 재시도하고, 다른 오류면 닫고, 아니면 그 사이에 쌓인 것을 쓴다
+    void on_write(std::error_code ec, std::size_t written);
+    // drops the bytes already written from views_ and writes the rest after WRITE_RETRY_DELAY
+    // 이미 쓴 바이트를 views_에서 빼고, 나머지를 WRITE_RETRY_DELAY 뒤에 쓴다
+    void retry_write(std::size_t written);
     // closes the session after session_timeout without input
     // session_timeout 동안 입력이 없으면 세션을 닫는다
     asio::awaitable<void> watchdog();
@@ -191,4 +209,10 @@ private:
     // 전송 중인 프레임. 쓰기가 끝날 때까지 소유한다. 그리고 그 안을 가리키는 뷰
     std::vector<lpn::shared_buffer> batch_;
     std::vector<asio::const_buffer> views_;
+    // waits WRITE_RETRY_DELAY before a retried write; cancelled by close()
+    // 재시도하는 쓰기 전에 WRITE_RETRY_DELAY를 기다린다. close()가 취소한다
+    asio::steady_timer retry_timer_;
+    // when the current run of no_buffer_space failures began; empty when the last write succeeded
+    // 지금 이어지는 no_buffer_space 실패가 시작된 시각. 마지막 쓰기가 성공했으면 비어 있다
+    std::optional<std::chrono::steady_clock::time_point> retry_since_;
 };
