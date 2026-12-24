@@ -13,57 +13,53 @@
 </style>
 <rect class="bg" width="760" height="440" rx="8"/>
 <text class="t1" x="72" y="34" font-size="17" font-weight="600">1000 sessions: delivered vs offered load, by server threads</text>
-<text class="t2" x="72" y="56" font-size="12.5">Linux (WSL2), i9-13900HX, 8 DummyClient processes, median of 3 runs of 20 s. Table: docs/benchmark.md</text>
+<text class="t2" x="72" y="56" font-size="12.5">Linux (WSL2), i9-13900HX, Release, 8 DummyClient processes, median of 3 runs of 20 s. Table: docs/benchmark.md</text>
 <line class="grid" x1="72" x2="640" y1="384" y2="384" stroke-width="1"/>
 <text class="t2" x="62" y="388" font-size="12" text-anchor="end">0k</text>
-<line class="grid" x1="72" x2="640" y1="335.3333333333333" y2="335.3333333333333" stroke-width="1"/>
-<text class="t2" x="62" y="339.3333333333333" font-size="12" text-anchor="end">100k</text>
-<line class="grid" x1="72" x2="640" y1="286.6666666666667" y2="286.6666666666667" stroke-width="1"/>
-<text class="t2" x="62" y="290.6666666666667" font-size="12" text-anchor="end">200k</text>
+<line class="grid" x1="72" x2="640" y1="311" y2="311" stroke-width="1"/>
+<text class="t2" x="62" y="315" font-size="12" text-anchor="end">1M</text>
 <line class="grid" x1="72" x2="640" y1="238" y2="238" stroke-width="1"/>
-<text class="t2" x="62" y="242" font-size="12" text-anchor="end">300k</text>
-<line class="grid" x1="72" x2="640" y1="189.33333333333334" y2="189.33333333333334" stroke-width="1"/>
-<text class="t2" x="62" y="193.33333333333334" font-size="12" text-anchor="end">400k</text>
-<line class="grid" x1="72" x2="640" y1="140.66666666666666" y2="140.66666666666666" stroke-width="1"/>
-<text class="t2" x="62" y="144.66666666666666" font-size="12" text-anchor="end">500k</text>
+<text class="t2" x="62" y="242" font-size="12" text-anchor="end">2M</text>
+<line class="grid" x1="72" x2="640" y1="165" y2="165" stroke-width="1"/>
+<text class="t2" x="62" y="169" font-size="12" text-anchor="end">3M</text>
 <line class="grid" x1="72" x2="640" y1="92" y2="92" stroke-width="1"/>
-<text class="t2" x="62" y="96" font-size="12" text-anchor="end">600k</text>
-<text class="t2" x="128.8" y="404" font-size="12" text-anchor="middle">100k</text>
-<text class="t2" x="185.60000000000002" y="404" font-size="12" text-anchor="middle">200k</text>
-<text class="t2" x="261.333144" y="404" font-size="12" text-anchor="middle">333k</text>
-<text class="t2" x="356" y="404" font-size="12" text-anchor="middle">500k</text>
-<text class="t2" x="640" y="404" font-size="12" text-anchor="middle">1M</text>
+<text class="t2" x="62" y="96" font-size="12" text-anchor="end">4M</text>
+<text class="t2" x="143" y="404" font-size="12" text-anchor="middle">500k</text>
+<text class="t2" x="214" y="404" font-size="12" text-anchor="middle">1M</text>
+<text class="t2" x="356" y="404" font-size="12" text-anchor="middle">2M</text>
+<text class="t2" x="498" y="404" font-size="12" text-anchor="middle">3M</text>
+<text class="t2" x="640" y="404" font-size="12" text-anchor="middle">4M</text>
 <line class="axis" x1="72" x2="640" y1="384" y2="384" stroke-width="1"/>
 <text class="t2" x="356" y="426" font-size="12.5" text-anchor="middle">Offered load (chat_noti/s the server must send)</text>
 <text class="t2" x="18" y="238" font-size="12.5" text-anchor="middle" transform="rotate(-90 18 238)">Delivered msg/s</text>
-<line class="ref" x1="72" y1="384" x2="412.8" y2="92" stroke-width="1.5" stroke-dasharray="5 5"/>
-<text class="t2" x="420.8" y="96" font-size="12">all delivered</text>
-<polyline class="s0" fill="none" stroke-width="2" stroke-linejoin="round" points="128.8,337.03082666666666 185.60000000000002,290.0451066666667 261.333144,363.4062133333333 356,353.27040666666664 640,287.92664666666667"/>
-<circle class="f0 ring" cx="128.8" cy="337.03082666666666" r="4.5" stroke-width="2"/>
-<circle class="f0 ring" cx="185.60000000000002" cy="290.0451066666667" r="4.5" stroke-width="2"/>
-<circle class="f0 ring" cx="261.333144" cy="363.4062133333333" r="4.5" stroke-width="2"/>
-<circle class="f0 ring" cx="356" cy="353.27040666666664" r="4.5" stroke-width="2"/>
-<circle class="f0 ring" cx="640" cy="287.92664666666667" r="4.5" stroke-width="2"/>
-<polyline class="s1" fill="none" stroke-width="2" stroke-linejoin="round" points="128.8,337.2089466666667 185.60000000000002,290.44028000000003 261.333144,288.72478 356,354.4622533333333 640,312.4166866666667"/>
-<circle class="f1 ring" cx="128.8" cy="337.2089466666667" r="4.5" stroke-width="2"/>
-<circle class="f1 ring" cx="185.60000000000002" cy="290.44028000000003" r="4.5" stroke-width="2"/>
-<circle class="f1 ring" cx="261.333144" cy="288.72478" r="4.5" stroke-width="2"/>
-<circle class="f1 ring" cx="356" cy="354.4622533333333" r="4.5" stroke-width="2"/>
-<circle class="f1 ring" cx="640" cy="312.4166866666667" r="4.5" stroke-width="2"/>
-<polyline class="s2" fill="none" stroke-width="2" stroke-linejoin="round" points="128.8,337.05759333333333 185.60000000000002,290.21835999999996 261.333144,227.40137333333334 356,149.55222666666668 640,264.66836"/>
-<circle class="f2 ring" cx="128.8" cy="337.05759333333333" r="4.5" stroke-width="2"/>
-<circle class="f2 ring" cx="185.60000000000002" cy="290.21835999999996" r="4.5" stroke-width="2"/>
-<circle class="f2 ring" cx="261.333144" cy="227.40137333333334" r="4.5" stroke-width="2"/>
-<circle class="f2 ring" cx="356" cy="149.55222666666668" r="4.5" stroke-width="2"/>
-<circle class="f2 ring" cx="640" cy="264.66836" r="4.5" stroke-width="2"/>
-<polyline class="s3" fill="none" stroke-width="2" stroke-linejoin="round" points="128.8,337.08095333333335 185.60000000000002,290.1560666666667 261.333144,227.98878 356,149.59213333333335 640,249.74618666666666"/>
-<circle class="f3 ring" cx="128.8" cy="337.08095333333335" r="4.5" stroke-width="2"/>
-<circle class="f3 ring" cx="185.60000000000002" cy="290.1560666666667" r="4.5" stroke-width="2"/>
-<circle class="f3 ring" cx="261.333144" cy="227.98878" r="4.5" stroke-width="2"/>
-<circle class="f3 ring" cx="356" cy="149.59213333333335" r="4.5" stroke-width="2"/>
-<circle class="f3 ring" cx="640" cy="249.74618666666666" r="4.5" stroke-width="2"/>
-<line class="s0" x1="658" x2="676" y1="100" y2="100" stroke-width="2"/><circle class="f0" cx="667" cy="100" r="4"/><text class="t1" x="684" y="104" font-size="12.5">1 thread</text>
-<line class="s1" x1="658" x2="676" y1="122" y2="122" stroke-width="2"/><circle class="f1" cx="667" cy="122" r="4"/><text class="t1" x="684" y="126" font-size="12.5">2 threads</text>
-<line class="s2" x1="658" x2="676" y1="144" y2="144" stroke-width="2"/><circle class="f2" cx="667" cy="144" r="4"/><text class="t1" x="684" y="148" font-size="12.5">4 threads</text>
-<line class="s3" x1="658" x2="676" y1="166" y2="166" stroke-width="2"/><circle class="f3" cx="667" cy="166" r="4"/><text class="t1" x="684" y="170" font-size="12.5">8 threads</text>
+<line class="ref" x1="72" y1="384" x2="640" y2="92" stroke-width="1.5" stroke-dasharray="5 5"/>
+<text class="t2" x="648" y="96" font-size="12">all delivered</text>
+<polyline class="s0" fill="none" stroke-width="2" stroke-linejoin="round" points="143,348.769397 214,313.681144 356,243.7451 498,173.4315 640,104.04354000000001"/>
+<circle class="f0 ring" cx="143" cy="348.769397" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="214" cy="313.681144" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="356" cy="243.7451" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="498" cy="173.4315" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="640" cy="104.04354000000001" r="4.5" stroke-width="2"/>
+<polyline class="s1" fill="none" stroke-width="2" stroke-linejoin="round" points="143,348.82276 214,313.667712 356,243.41952 498,173.15264 640,103.44056"/>
+<circle class="f1 ring" cx="143" cy="348.82276" r="4.5" stroke-width="2"/>
+<circle class="f1 ring" cx="214" cy="313.667712" r="4.5" stroke-width="2"/>
+<circle class="f1 ring" cx="356" cy="243.41952" r="4.5" stroke-width="2"/>
+<circle class="f1 ring" cx="498" cy="173.15264" r="4.5" stroke-width="2"/>
+<circle class="f1 ring" cx="640" cy="103.44056" r="4.5" stroke-width="2"/>
+<polyline class="s2" fill="none" stroke-width="2" stroke-linejoin="round" points="143,348.77823 214,313.664427 356,243.44507 498,173.15191000000002 640,103.32157000000001"/>
+<circle class="f2 ring" cx="143" cy="348.77823" r="4.5" stroke-width="2"/>
+<circle class="f2 ring" cx="214" cy="313.664427" r="4.5" stroke-width="2"/>
+<circle class="f2 ring" cx="356" cy="243.44507" r="4.5" stroke-width="2"/>
+<circle class="f2 ring" cx="498" cy="173.15191000000002" r="4.5" stroke-width="2"/>
+<circle class="f2 ring" cx="640" cy="103.32157000000001" r="4.5" stroke-width="2"/>
+<polyline class="s3" fill="none" stroke-width="2" stroke-linejoin="round" points="143,348.819913 214,313.66158 356,243.4604 498,173.21833999999998 640,109.37326999999999"/>
+<circle class="f3 ring" cx="143" cy="348.819913" r="4.5" stroke-width="2"/>
+<circle class="f3 ring" cx="214" cy="313.66158" r="4.5" stroke-width="2"/>
+<circle class="f3 ring" cx="356" cy="243.4604" r="4.5" stroke-width="2"/>
+<circle class="f3 ring" cx="498" cy="173.21833999999998" r="4.5" stroke-width="2"/>
+<circle class="f3 ring" cx="640" cy="109.37326999999999" r="4.5" stroke-width="2"/>
+<line class="s0" x1="658" x2="676" y1="310" y2="310" stroke-width="2"/><circle class="f0" cx="667" cy="310" r="4"/><text class="t1" x="684" y="314" font-size="12.5">1 thread</text>
+<line class="s1" x1="658" x2="676" y1="332" y2="332" stroke-width="2"/><circle class="f1" cx="667" cy="332" r="4"/><text class="t1" x="684" y="336" font-size="12.5">2 threads</text>
+<line class="s2" x1="658" x2="676" y1="354" y2="354" stroke-width="2"/><circle class="f2" cx="667" cy="354" r="4"/><text class="t1" x="684" y="358" font-size="12.5">4 threads</text>
+<line class="s3" x1="658" x2="676" y1="376" y2="376" stroke-width="2"/><circle class="f3" cx="667" cy="376" r="4"/><text class="t1" x="684" y="380" font-size="12.5">8 threads</text>
 </svg>

@@ -44,21 +44,26 @@ Performance
 ---
 
 1000 sessions, every session in one room. The server sends each chat line to all 1000, so the offered load is
-1000² messages per interval. Linux, server with 8 threads:
+1000² messages per interval. Linux, Release build, server with 4 threads:
 
-| Offered msg/s | Delivered msg/s | Latency p50 | Latency p99 | Sessions still connected |
-|---|---|---|---|---|
-| 100k | 96,409 | 23.8 ms | 67.4 ms | 1000 |
-| 200k | 192,830 | 12.4 ms | 49.4 ms | 1000 |
-| 333k | 320,571 | 10.4 ms | 34.1 ms | 1000 |
-| 500k | 481,660 | 15.5 ms | 41.3 ms | 1000 |
-| 1M | 275,864 | 6.4 ms | 259.1 ms | 468 |
+| Offered msg/s | Client processes | Delivered msg/s | Latency p50 | Latency p99 | Sessions still connected |
+|---|---|---|---|---|---|
+| 500k | 8 | 482,490 | 0.6 ms | 2.3 ms | 1000 |
+| 1M | 8 | 963,501 | 1.1 ms | 3.9 ms | 1000 |
+| 2M | 8 | 1,925,410 | 2.5 ms | 6.2 ms | 1000 |
+| 4M | 8 | 3,844,910 | 5.7 ms | 30.8 ms | 1000 |
+| 6M | 16 | 5,553,250 | 5.5 ms | 18.3 ms | 1000 |
+| 8M | 16 | 5,552,030 | 422.6 ms | 1,671.2 ms | 613 |
 
 ![Delivered vs offered load at 1000 sessions](docs/benchmark-1000-sessions.svg)
 
-- At 1M offered the server is overloaded: send queues overflow and it closes more than half the sessions.
+- Up to 6M the server keeps every session. At 8M send queues overflow and it closes sessions.
+- Above 4M, 8 client processes run out of CPU, so the load is split over 16.
 - Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
-- No comparison with other servers has been made, and the bottleneck is not yet identified.
+- 77% of server CPU is inside the kernel's `writev` (perf profile at 1M).
+- On macOS the server keeps every session at 500k and loses some above it. With 4 and 8 threads the loopback
+  interface also drops packets.
+- No comparison with other servers has been made.
 
 Method, all thread counts and the macOS results: [`docs/benchmark.md`](docs/benchmark.md).
 
