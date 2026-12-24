@@ -331,15 +331,31 @@ void session::send(lpn::shared_buffer buf)
     if (!open_)
         return;
     // A client that cannot keep up with what it is sent (a slow reader in a busy broadcast) would
-    // otherwise grow the queue without bound. Drop it instead.
+    // otherwise grow the queue without bound. Drop it instead. A full queue with no write in flight only
+    // means the flush has not run yet: it is posted behind the handlers already queued, and a burst of
+    // broadcasts in one shard can fill the queue first. Write now, and drop the client only if the
+    // queue is still full, that is if its socket has no room.
     //
     // 받는 속도를 따라오지 못하는 클라이언트(바쁜 브로드캐스트의 느린 수신자)는 그냥 두면 큐를
-    // 한없이 키운다. 대신 끊는다.
-    if (send_queue_.size() >= MAX_SEND_QUEUE)
+    // 한없이 키운다. 대신 끊는다. 진행 중인 쓰기가 없는데 큐가 찼다면 flush가 아직 돌지 않았을 뿐이다.
+    // flush는 이미 쌓인 핸들러들 뒤에 post되므로, 한 샤드에 브로드캐스트가 몰리면 큐가 먼저 찰 수 있다.
+    // 지금 쓰고, 그래도 큐가 차 있으면(소켓에 자리가 없으면) 끊는다.
+    const auto full = [&]
+    {
+        return queued_bytes_ + buf->size() > MAX_SEND_QUEUE_BYTES || send_queue_.size() >= MAX_SEND_QUEUE_FRAMES;
+    };
+    if (full() && !writing_)
+    {
+        start_write();
+        if (!open_)
+            return;
+    }
+    if (full())
     {
         close("send queue overflow");
         return;
     }
+    queued_bytes_ += buf->size();
     send_queue_.push_back(std::move(buf));
     // While a write is in flight its completion picks the new frame up; otherwise wait for the flush.
     // 쓰기가 진행 중이면 그 완료가 새 프레임을 가져간다. 아니면 flush를 기다린다.
@@ -359,8 +375,8 @@ void session::flush()
 
 // Takes up to MAX_WRITE_BATCH queued frames and writes them in one async_write (one writev). One
 // write per frame made the send() system call the largest cost in a busy broadcast (48% of server
-// CPU in a profile). Frames in flight are out of the queue, so they do not count against
-// MAX_SEND_QUEUE; batch_ owns them until the write completes, because close() may clear the queue
+// CPU in a profile). Frames in flight are out of the queue, so they do not count against the
+// queue limits; batch_ owns them until the write completes, because close() may clear the queue
 // meanwhile.
 //
 // Writing right inside send() instead of at the flush was tried: the sending thread then wrote to
@@ -368,7 +384,7 @@ void session::flush()
 //
 // 큐에서 최대 MAX_WRITE_BATCH 프레임을 꺼내 async_write 한 번(writev 한 번)으로 쓴다. 프레임마다
 // 쓰기 한 번이면 바쁜 브로드캐스트에서 send() 시스템 콜이 가장 큰 비용이었다 (프로파일에서 서버
-// CPU의 48%). 전송 중인 프레임은 큐 밖에 있어 MAX_SEND_QUEUE에 세지 않는다. close()가 그 사이에
+// CPU의 48%). 전송 중인 프레임은 큐 밖에 있어 큐 한도에 세지 않는다. close()가 그 사이에
 // 큐를 비울 수 있으므로 쓰기가 끝날 때까지 batch_가 그것을 소유한다.
 //
 // flush 대신 send() 안에서 바로 쓰는 방법도 시도했다. 그러자 보낸 스레드가 모든 수신자에게 직접,
@@ -380,6 +396,7 @@ void session::start_write()
     views_.clear();
     while (!send_queue_.empty() && batch_.size() < MAX_WRITE_BATCH)
     {
+        queued_bytes_ -= send_queue_.front()->size();
         batch_.push_back(std::move(send_queue_.front()));
         send_queue_.pop_front();
     }
@@ -393,11 +410,11 @@ void session::write_views()
     // A write to a socket with room in its buffer finishes inside the call. By default asio then
     // posts the completion; the immediate executor runs on_write() right here instead. Recursion
     // stays shallow: nothing else runs on this thread meanwhile, so it ends within
-    // MAX_SEND_QUEUE / MAX_WRITE_BATCH writes. A retry starts from the timer, not from here.
+    // MAX_SEND_QUEUE_FRAMES / MAX_WRITE_BATCH writes. A retry starts from the timer, not from here.
     //
     // 소켓 버퍼에 자리가 있으면 쓰기는 호출 안에서 끝난다. asio는 기본적으로 그 완료를 post한다.
     // 즉시 완료 실행기는 대신 on_write()를 이 자리에서 실행한다. 재귀는 얕다: 그동안 이 스레드에서
-    // 다른 것이 돌지 않으므로 MAX_SEND_QUEUE / MAX_WRITE_BATCH번 쓰기 안에 끝난다. 재시도는 여기가
+    // 다른 것이 돌지 않으므로 MAX_SEND_QUEUE_FRAMES / MAX_WRITE_BATCH번 쓰기 안에 끝난다. 재시도는 여기가
     // 아니라 타이머에서 시작한다.
     asio::async_write(socket_, views_,
                       asio::bind_immediate_executor(executor(),
@@ -503,6 +520,7 @@ void session::close(std::string_view reason)
     socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
     socket_.close(ec);
     send_queue_.clear();
+    queued_bytes_ = 0;
     tunnels_.fill(0);
     home_.remove(id_);
     server_log.info("[session ", id_, "] closed: ", reason);

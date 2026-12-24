@@ -18,6 +18,8 @@ Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and
 - The script raises the open file limit to 10240 (macOS defaults to 256, about 250 sessions).
 - `--bin` defaults to the Release preset's output (`build/linux-release/bin`, `build/macos-release/bin`).
 - `--server <command>` runs a comparison server instead of `NetworkServer` (`docs/specs/bench-servers.md`).
+- The results were measured with a send-queue limit of 256 frames per session. The limit is now 1 MiB or 4096 frames
+  (`docs/architecture.md`, "Session lifecycle"). Cells where sessions closed with `send queue overflow` may differ.
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
@@ -275,8 +277,8 @@ calls were counted with an `LD_PRELOAD` shim, because `syscw` in `/proc/<pid>/io
   The clients, not the server, set those cells.
 - On macOS at 1000 sessions the server kept every session at 500k with any thread count. Above that it lost
   sessions with every thread count; 1 thread did best.
-- Overload does not degrade gracefully. A session whose send queue reaches 256 frames is closed
-  (`send queue overflow`), and delivered msg/s drops below what a lower load achieved.
+- Overload does not degrade gracefully. A session whose send queue fills is closed (`send queue overflow`), and
+  delivered msg/s drops below what a lower load achieved.
 
 ## What this does not show
 

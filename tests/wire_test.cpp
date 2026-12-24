@@ -8,10 +8,12 @@
 // 클라이언트가 함께 바뀌어야 한다.
 // docs/protocol.md를 보라.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include <asio.hpp>
 
 #include "chat.pb.h"
+#include <google/protobuf/stubs/logging.h>
 #include "common/lpn/dispatcher.h"
 #include "common/lpn/frame.h"
 #include "common/lpn/frame_io.h"
@@ -472,6 +475,140 @@ void test_dispatcher()
     CHECK(threw);
 }
 
+// Deterministic fuzzing. Random and mutated inputs must end in a frame or protocol_error (decode_body) and in
+// one of the dispatch_result values (dispatch): never a crash, another exception or a hang. The generator is
+// mt19937 used through operator() and %, whose output the standard fixes, so every platform runs the same
+// inputs. The counts at the end show that each outcome was reached.
+//
+// 결정적 퍼징. 임의 입력과 변형한 입력은 프레임이나 protocol_error(decode_body), 그리고 dispatch_result 값
+// 중 하나(dispatch)로 끝나야 한다. 크래시, 다른 예외, 멈춤은 안 된다. 생성기는 mt19937을 operator()와 %로만
+// 쓴다. 그 출력은 표준이 정하므로 모든 플랫폼이 같은 입력을 돌린다. 끝의 횟수는 각 결과에 도달했음을 보여 준다.
+void test_fuzz()
+{
+    std::mt19937 rng(0x17F0221u);
+    auto rnd = [&](std::uint32_t n)
+    {
+        return static_cast<std::uint32_t>(rng() % n);
+    };
+    auto random_bytes = [&](std::size_t n)
+    {
+        std::vector<char> out(n);
+        for (char& c : out)
+            c = static_cast<char>(rnd(256));
+        return out;
+    };
+
+    // decode_body: a decoded frame must encode back to the same bytes.
+    // decode_body: 디코드된 프레임은 같은 바이트로 다시 인코드되어야 한다.
+    int decoded = 0;
+    int rejected = 0;
+    for (int i = 0; i < 20000; ++i)
+    {
+        std::vector<char> body = random_bytes(rnd(48));
+        // bias towards the defined types and the tunnel ids around the limit of 32
+        // 정의된 type과 한계 32 근처의 터널 id 쪽으로 치우치게 한다
+        if (!body.empty() && rnd(2))
+            body[0] = static_cast<char>(rnd(8));
+        if (body.size() > 1 && rnd(2))
+            body[1] = static_cast<char>(rnd(40));
+        try
+        {
+            const lpn::frame f = lpn::decode_body(body);
+            ++decoded;
+            const std::vector<char> again = lpn::encode(f);
+            CHECK(again.size() == lpn::FRAME_LEN_SIZE + body.size());
+            CHECK(std::equal(body.begin(), body.end(), again.begin() + lpn::FRAME_LEN_SIZE));
+        }
+        catch (const lpn::protocol_error&)
+        {
+            ++rejected;
+        }
+    }
+    CHECK(decoded > 1000 && rejected > 1000);
+
+    // dispatch: valid messages with flipped bits, cut or extended; random bodies behind a known msgid; noise.
+    // Proto2 strings are not checked for UTF-8 here, but protobuf may log about them: silence it meanwhile.
+    //
+    // dispatch: 비트를 뒤집거나 자르거나 늘린 올바른 메시지, 알려진 msgid 뒤의 임의 본문, 잡음.
+    // 여기서는 proto2 문자열의 UTF-8을 검사하지 않지만 protobuf가 로그를 남길 수 있으므로 그동안 끈다.
+    google::protobuf::LogHandler* const old_handler = google::protobuf::SetLogHandler(nullptr);
+    lpn::message_dispatcher<test_ctx> d;
+    d.regist(&on_login);
+    d.regist(&test_ctx::on_chat);
+    test_ctx ctx;
+    int ok = 0, too_short = 0, unknown = 0, parse_error = 0, not_initialized = 0;
+    for (int i = 0; i < 20000; ++i)
+    {
+        std::vector<char> p;
+        switch (rnd(3))
+        {
+        case 0:
+        {
+            const std::vector<char> s = random_bytes(rnd(24));
+            if (rnd(2))
+            {
+                chat::login_req m;
+                m.set_name(std::string(s.begin(), s.end()));
+                p = lpn::encode_message(m);
+            }
+            else
+            {
+                chat::chat_req m;
+                m.set_text(std::string(s.begin(), s.end()));
+                p = lpn::encode_message(m);
+            }
+            break;
+        }
+        case 1:
+            p.resize(lpn::MSGID_SIZE);
+            lpn::put_u32(p.data(), rnd(2) ? lpn::fnv1a32("chat.login_req") : lpn::fnv1a32("chat.chat_req"));
+            for (const char c : random_bytes(rnd(24)))
+                p.push_back(c);
+            break;
+        default:
+            p = random_bytes(rnd(24));
+            break;
+        }
+        // Mutations past the msgid, so most inputs still reach a handler's parser.
+        // msgid 뒤에서만 변형해 대부분의 입력이 여전히 핸들러의 파서에 닿게 한다.
+        if (p.size() > lpn::MSGID_SIZE)
+        {
+            const std::uint32_t flips = rnd(4);
+            for (std::uint32_t k = 0; k < flips; ++k)
+            {
+                const std::size_t at = lpn::MSGID_SIZE + rnd(static_cast<std::uint32_t>(p.size() - lpn::MSGID_SIZE));
+                p[at] = static_cast<char>(p[at] ^ (1 << rnd(8)));
+            }
+            if (rnd(4) == 0)
+                p.resize(lpn::MSGID_SIZE + rnd(static_cast<std::uint32_t>(p.size() - lpn::MSGID_SIZE)));
+        }
+        if (rnd(8) == 0)
+            for (const char c : random_bytes(rnd(8)))
+                p.push_back(c);
+
+        switch (d.dispatch(ctx, p))
+        {
+        case lpn::dispatch_result::ok:
+            ++ok;
+            break;
+        case lpn::dispatch_result::too_short:
+            ++too_short;
+            break;
+        case lpn::dispatch_result::unknown_msgid:
+            ++unknown;
+            break;
+        case lpn::dispatch_result::parse_error:
+            ++parse_error;
+            break;
+        case lpn::dispatch_result::not_initialized:
+            ++not_initialized;
+            break;
+        }
+    }
+    google::protobuf::SetLogHandler(old_handler);
+    CHECK(ok > 0 && too_short > 0 && unknown > 0 && parse_error > 0 && not_initialized > 0);
+}
+
 void test_utf8_validation()
 {
     CHECK(utf8::is_valid(""));
@@ -509,6 +646,7 @@ int main()
     test_frame_io_round_trip();
     test_frame_io_rejects_oversize();
     test_dispatcher();
+    test_fuzz();
     std::cout << "wire_test: OK\n";
     return 0;
 }

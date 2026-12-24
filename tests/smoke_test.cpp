@@ -4,14 +4,18 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
+#include <random>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <asio.hpp>
 
 #include "ServerLib/server.h"
 #include "ServerLib/server_log.h"
 #include "chat.pb.h"
+#include <google/protobuf/stubs/logging.h>
 #include "common/lpn/frame.h"
 #include "common/lpn/frame_io.h"
 #include "common/lpn/msgid.h"
@@ -614,6 +618,358 @@ void test_max_sessions_enforced()
     srv.wait();
 }
 
+// A client that stops reading is closed once its send queue would pass MAX_SEND_QUEUE_BYTES. The sender stays
+// connected and gets every reply. Large lines and a small receive buffer on the slow client fill the kernel
+// buffers and the queue after a few dozen lines.
+//
+// 읽기를 멈춘 클라이언트는 송신 큐가 MAX_SEND_QUEUE_BYTES를 넘게 되면 닫힌다. 보내는 쪽은 연결을 유지하고 모든
+// 응답을 받는다. 큰 줄과 느린 클라이언트의 작은 수신 버퍼 덕분에 커널 버퍼와 큐가 수십 줄 만에 찬다.
+void test_send_queue_overflow()
+{
+    server_options opt;
+    opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
+    opt.threads = 1;
+    server srv(opt);
+    srv.init_instance();
+    srv.start();
+    const std::uint16_t port = srv.port();
+
+    asio::io_context io;
+    test_client slow(io);
+    test_client fast(io);
+    int sent = 0;
+    int acked = 0;
+    bool fast_closed = false;
+    bool done = false;
+
+    asio::co_spawn(
+        io,
+        [&]() -> asio::awaitable<void>
+        {
+            slow.socket.open(asio::ip::tcp::v4());
+            slow.socket.set_option(asio::socket_base::receive_buffer_size(4096));
+            co_await slow.connect(port);
+            co_await slow.open_lobby();
+            co_await slow.login("slow");
+            co_await fast.connect(port);
+            co_await fast.open_lobby();
+            co_await fast.login("fast");
+            CHECK(wait_for_count(srv, 2, 5s));
+
+            // The fast client reads everything and counts the chat_res to its own lines.
+            // 빠른 클라이언트는 모든 것을 읽고 자기 줄에 대한 chat_res를 센다.
+            asio::co_spawn(
+                io,
+                [&]() -> asio::awaitable<void>
+                {
+                    try
+                    {
+                        for (;;)
+                        {
+                            const lpn::frame f = co_await fast.read();
+                            if (f.is_tunnel() && f.payload.size() >= lpn::MSGID_SIZE &&
+                                lpn::get_u32(f.payload.data()) == lpn::msgid_of<chat::chat_res>())
+                                ++acked;
+                        }
+                    }
+                    catch (const std::system_error&)
+                    {
+                        fast_closed = true;
+                    }
+                },
+                asio::detached);
+
+            // At most 8 lines unanswered, so only the slow client falls behind.
+            // 답을 받지 못한 줄은 최대 8개다. 그래서 느린 클라이언트만 뒤처진다.
+            chat::chat_req req;
+            req.set_text(std::string(32 * 1024, 'x'));
+            while (srv.session_count() == 2 && sent < 5000)
+            {
+                co_await fast.send_msg(req);
+                ++sent;
+                while (sent - acked > 8 && !fast_closed)
+                    co_await sleep_for(io, 1ms);
+                CHECK(!fast_closed);
+            }
+            CHECK(wait_for_count(srv, 1, 5s));
+            while (acked < sent && !fast_closed)
+                co_await sleep_for(io, 1ms);
+            CHECK(!fast_closed);
+            CHECK(acked == sent);
+
+            // The slow client drains what the kernel still holds, then sees the close.
+            // 느린 클라이언트는 커널에 남은 것을 비운 뒤 닫힘을 본다.
+            bool slow_closed = false;
+            try
+            {
+                for (;;)
+                    co_await slow.read();
+            }
+            catch (const std::system_error&)
+            {
+                slow_closed = true;
+            }
+            CHECK(slow_closed);
+
+            fast.socket.close();
+            CHECK(wait_for_count(srv, 0, 5s));
+            done = true;
+        },
+        asio::detached);
+
+    io.run_for(60s);
+    CHECK(done);
+    std::cout << "send queue overflow after " << sent << " lines of 32 KiB\n";
+
+    srv.stop();
+    srv.wait();
+}
+
+// Concurrency smoke: clients on a multi-threaded server all chat at once. Every client must receive every
+// line of every sender, and each sender's lines in the order they were sent. The load test proper is
+// DummyClient; this keeps the cross-shard broadcast path under CTest.
+//
+// 동시성 스모크: 다중 스레드 서버의 클라이언트들이 한꺼번에 채팅한다. 모든 클라이언트는 모든 송신자의 모든 줄을,
+// 송신자마다 보낸 순서대로 받아야 한다. 본격적인 부하 테스트는 DummyClient다. 이 테스트는 샤드를 넘는
+// 브로드캐스트 경로를 CTest 안에 둔다.
+void test_broadcast_load()
+{
+    constexpr int CLIENTS = 40;
+    constexpr int LINES = 25;
+
+    server_options opt;
+    opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
+    opt.threads = 4;
+    server srv(opt);
+    srv.init_instance();
+    srv.start();
+    const std::uint16_t port = srv.port();
+
+    asio::io_context io;
+    std::vector<std::unique_ptr<test_client>> clients;
+    for (int i = 0; i < CLIENTS; ++i)
+        clients.push_back(std::make_unique<test_client>(io));
+    int ready = 0;
+    int finished = 0;
+
+    for (int i = 0; i < CLIENTS; ++i)
+    {
+        asio::co_spawn(
+            io,
+            [&, i]() -> asio::awaitable<void>
+            {
+                test_client& c = *clients[static_cast<std::size_t>(i)];
+                co_await c.connect(port);
+                co_await c.open_lobby();
+                co_await c.login("load" + std::to_string(i));
+                ++ready;
+                while (ready < CLIENTS)
+                    co_await sleep_for(io, 5ms);
+
+                asio::co_spawn(
+                    io,
+                    [&c, i]() -> asio::awaitable<void>
+                    {
+                        for (int line = 0; line < LINES; ++line)
+                        {
+                            chat::chat_req req;
+                            req.set_text(std::to_string(i) + "#" + std::to_string(line));
+                            co_await c.send_msg(req);
+                        }
+                    },
+                    asio::detached);
+
+                // last line number seen from each sender
+                // 송신자마다 마지막으로 본 줄 번호
+                std::vector<int> last(CLIENTS, -1);
+                int received = 0;
+                while (received < CLIENTS * LINES)
+                {
+                    const lpn::frame f = co_await c.read();
+                    CHECK(f.is_tunnel() && f.payload.size() >= lpn::MSGID_SIZE);
+                    if (lpn::get_u32(f.payload.data()) != lpn::msgid_of<chat::chat_noti>())
+                        continue;
+                    chat::chat_noti noti;
+                    CHECK(noti.ParseFromArray(f.payload.data() + lpn::MSGID_SIZE,
+                                              static_cast<int>(f.payload.size() - lpn::MSGID_SIZE)));
+                    const std::string& text = noti.text();
+                    const auto hash = text.find('#');
+                    CHECK(hash != std::string::npos);
+                    const int sender = std::stoi(text.substr(0, hash));
+                    const int line = std::stoi(text.substr(hash + 1));
+                    CHECK(sender >= 0 && sender < CLIENTS);
+                    CHECK(noti.name() == "load" + std::to_string(sender));
+                    CHECK(line == last[static_cast<std::size_t>(sender)] + 1);
+                    last[static_cast<std::size_t>(sender)] = line;
+                    ++received;
+                }
+                ++finished;
+            },
+            asio::detached);
+    }
+
+    io.run_for(60s);
+    CHECK(finished == CLIENTS);
+    for (auto& c : clients)
+        c->socket.close();
+    CHECK(wait_for_count(srv, 0, 5s));
+
+    srv.stop();
+    srv.wait();
+}
+
+// Fuzzing over the network: each connection sends random frames, mostly well-framed with a defined type,
+// a tunnel id near the limit and a payload behind a known msgid, sometimes raw noise. The connection may be
+// answered or closed; the server must stay up and serve a clean client afterwards. Fixed seed, so a failure
+// repeats. protobuf logging is silenced meanwhile (random strings are not UTF-8).
+//
+// 네트워크를 거친 퍼징: 연결마다 임의 프레임을 보낸다. 대부분은 프레임 경계가 맞고 정의된 type, 한계 근처의
+// 터널 id, 알려진 msgid 뒤의 페이로드를 갖는다. 가끔은 날것의 잡음이다. 연결은 응답을 받을 수도 닫힐 수도 있다.
+// 서버는 살아 있어야 하고 그 뒤 정상 클라이언트를 처리해야 한다. 시드가 고정이라 실패가 재현된다. 그동안
+// protobuf 로그를 끈다(임의 문자열은 UTF-8이 아니다).
+void test_fuzz_frames()
+{
+    google::protobuf::LogHandler* const old_handler = google::protobuf::SetLogHandler(nullptr);
+
+    server_options opt;
+    opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
+    opt.threads = 2;
+    server srv(opt);
+    srv.init_instance();
+    srv.start();
+    const std::uint16_t port = srv.port();
+
+    std::mt19937 rng(0x5EED17u);
+    auto rnd = [&](std::uint32_t n)
+    {
+        return static_cast<std::uint32_t>(rng() % n);
+    };
+    const std::uint32_t msgids[] = {lpn::msgid_of<chat::login_req>(), lpn::msgid_of<chat::chat_req>(),
+                                    lpn::msgid_of<chat::chat_noti>()};
+
+    asio::io_context io;
+    int answered = 0;
+    int closed = 0;
+    bool done = false;
+
+    asio::co_spawn(
+        io,
+        [&]() -> asio::awaitable<void>
+        {
+            for (int round = 0; round < 150; ++round)
+            {
+                // shared: the timer below may complete after this round has moved on
+                // 공유한다: 아래 타이머는 이 라운드가 지나간 뒤에 완료될 수 있다
+                const auto c = std::make_shared<test_client>(io);
+                co_await c->connect(port);
+                std::vector<char> out;
+                const std::uint32_t frames = 1 + rnd(12);
+                for (std::uint32_t k = 0; k < frames; ++k)
+                {
+                    if (rnd(10) == 0)
+                    {
+                        // raw noise, frame_len included
+                        // frame_len까지 포함한 날것의 잡음
+                        const std::uint32_t n = rnd(32);
+                        for (std::uint32_t j = 0; j < n; ++j)
+                            out.push_back(static_cast<char>(rnd(256)));
+                        continue;
+                    }
+                    std::vector<char> body;
+                    body.push_back(static_cast<char>(rnd(8)));
+                    body.push_back(static_cast<char>(rnd(2) ? 11 : rnd(40)));
+                    const std::uint32_t sid_bytes = rnd(4) == 0 ? rnd(8) : 8;
+                    for (std::uint32_t j = 0; j < sid_bytes; ++j)
+                        body.push_back(static_cast<char>(j == 5 ? 11 : rnd(2)));
+                    if (rnd(2))
+                    {
+                        char id[lpn::MSGID_SIZE];
+                        lpn::put_u32(id, msgids[rnd(3)]);
+                        body.insert(body.end(), id, id + lpn::MSGID_SIZE);
+                    }
+                    const std::uint32_t n = rnd(24);
+                    for (std::uint32_t j = 0; j < n; ++j)
+                        body.push_back(static_cast<char>(rnd(256)));
+                    char len[lpn::FRAME_LEN_SIZE];
+                    lpn::put_u32(len, static_cast<std::uint32_t>(body.size()));
+                    out.insert(out.end(), len, len + lpn::FRAME_LEN_SIZE);
+                    out.insert(out.end(), body.begin(), body.end());
+                }
+                // A heartbeat last: its reply means the connection survived everything before it.
+                // 마지막에 하트비트: 그 응답은 연결이 앞의 모든 것을 견뎠다는 뜻이다.
+                const std::vector<char> hb = lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_req));
+                out.insert(out.end(), hb.begin(), hb.end());
+
+                bool got_reply = false;
+                try
+                {
+                    co_await asio::async_write(c->socket, asio::buffer(out), asio::use_awaitable);
+                    // Noise may leave the server waiting for the rest of a frame: give up after a while.
+                    // 잡음 때문에 서버가 프레임의 나머지를 기다릴 수 있다. 잠시 뒤 포기한다.
+                    asio::steady_timer limit(io);
+                    limit.expires_after(500ms);
+                    limit.async_wait(
+                        [c](const std::error_code& ec)
+                        {
+                            if (!ec)
+                                c->socket.close();
+                        });
+                    for (;;)
+                    {
+                        const lpn::frame f = co_await c->read();
+                        if (f.type == lpn::packet_type::heartbeat &&
+                            f.param == static_cast<std::uint8_t>(lpn::heartbeat_command::noop_res))
+                        {
+                            got_reply = true;
+                            break;
+                        }
+                    }
+                    limit.cancel();
+                }
+                catch (const std::system_error&)
+                {}
+                // Close now: the cancelled timer handler keeps c alive until it runs, and wait_for_count below
+                // blocks this thread.
+                //
+                // 지금 닫는다: 취소된 타이머 핸들러는 실행될 때까지 c를 살려 두고,
+                // 아래 wait_for_count는 이 스레드를 막는다.
+                std::error_code ignored;
+                c->socket.close(ignored);
+                got_reply ? ++answered : ++closed;
+            }
+            CHECK(wait_for_count(srv, 0, 5s));
+
+            // The server still serves a clean client.
+            // 서버는 여전히 정상 클라이언트를 처리한다.
+            test_client c(io);
+            co_await c.connect(port);
+            co_await c.open_lobby();
+            co_await c.login("after-fuzz");
+            chat::chat_req req;
+            req.set_text("still here");
+            co_await c.send_msg(req);
+            CHECK((co_await c.expect<chat::chat_res>()).error_code_() == nserror::SUCCESS);
+            CHECK((co_await c.expect<chat::chat_noti>()).text() == "still here");
+            done = true;
+        },
+        asio::detached);
+
+    io.run_for(60s);
+    CHECK(done);
+    CHECK(answered > 0 && closed > 0);
+    std::cout << "fuzz: " << answered << " connections answered, " << closed << " closed\n";
+
+    srv.stop();
+    srv.wait();
+    google::protobuf::SetLogHandler(old_handler);
+}
+
 } // namespace
 
 int main()
@@ -633,6 +989,9 @@ int main()
     test_backlog_above_os_limit();
     test_max_sessions_above_file_limit();
     test_max_sessions_enforced();
+    test_send_queue_overflow();
+    test_broadcast_load();
+    test_fuzz_frames();
 
     server_log.stop();
     std::cout << "smoke_test: OK\n";

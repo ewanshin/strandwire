@@ -285,6 +285,10 @@ Checks:
 - `read_frame` rejecting an oversized frame.
 - Loopback round trip.
 - The five dispatcher results and the duplicate-registration exception.
+- Fuzzing (`test_fuzz`), fixed seed so every platform runs the same inputs:
+  - `decode_body` on 20,000 random bodies: each ends in a frame or `protocol_error`; a decoded frame encodes back to
+    the same bytes.
+  - `dispatch` on 20,000 mutated messages and noise: each ends in a `dispatch_result`, and all five occur.
 - `utf8::is_valid`: UTF-8 Korean and 4-byte characters pass; CP949 bytes, truncated sequences, overlong forms and surrogates fail.
 
 ### smoke_test
@@ -324,6 +328,18 @@ reply still in flight, 100 times. See the send-queue rule in "Session lifecycle"
 `test_listen_before_start`: after `init_instance()` only, a client connects and sends a heartbeat; 300 ms later the
 session count is still 0. After `start()` the queued connection is accepted and the heartbeat answered.
 
+`test_send_queue_overflow`: a client that stops reading (4 KiB receive buffer) is closed with `send queue overflow`
+after 40-90 lines of 32 KiB, depending on the OS's socket buffers. The sender keeps at most 8 lines unanswered,
+stays connected and gets every `chat_res`.
+
+`test_broadcast_load`: 4 threads, 40 clients send 25 lines each at once. Every client receives all 1000
+`chat_noti`, each sender's lines in order. It found both send-queue fixes in "Session lifecycle": the write at a full
+queue (24 of 50 Linux Release runs failed without it) and the byte limit (9 of 50 Windows Debug runs).
+
+`test_fuzz_frames`: 150 connections send 1-12 random frames each (fixed seed), mostly well-framed with a defined
+type, a tunnel id near 32 and a known msgid, sometimes raw noise, then a heartbeat. Each connection is answered or
+closed. Afterwards a clean client logs in and chats. protobuf logging is silenced meanwhile.
+
 ### app_test
 
 Tests for `server_config` and `server_app`. No sockets except an ephemeral listen; the logger runs with level off.
@@ -343,7 +359,7 @@ Hang protection:
 - Client event loops are bounded with `run_for`.
 - CTest timeout 60 s.
 
-Not covered: concurrency load (→ `DummyClient`), the send-queue-over-256 path, a failed accept.
+Not covered: sustained load (→ `DummyClient`), a failed accept.
 
 Note: session-count polling sleeps the thread inside a coroutine, which stalls the client event loop meanwhile.
 Cases that must keep receiving while waiting use the timer-based `sleep_for` coroutine.
@@ -446,20 +462,27 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 **Send-queue rules:**
 
 - `send()` enqueues and, when no write is in flight, puts the session on its shard's flush list once.
-  Over 256 queued buffers closes the connection.
+- A buffer that would take the queue past `MAX_SEND_QUEUE_BYTES` (1 MiB) or `MAX_SEND_QUEUE_FRAMES` (4096) closes
+  the connection (`send queue overflow`).
+  - Bytes, because memory is what the limit protects. A frame count closed clients that were reading: on Windows a
+    write's completion is always posted, so a burst of over 256 broadcasts in one shard queued them all first.
+    `test_broadcast_load` failed 9 of 50 Windows Debug runs with a 256-frame limit.
+  - The frame cap bounds the recursion of writes that complete inside the call (4096 / 64 = 64 writes).
+- A full queue with no write in flight means only that the flush has not run yet. `send()` then writes at once, and
+  closes only if the queue is still full. This happens on Linux and macOS, where writes complete inside the call.
 - The shard posts one `flush()` to its own `io_context`. It runs after the handlers already queued, so the
   broadcasts that arrived together go out together. A post to its own thread wakes no other thread.
 - `flush()` calls `start_write()`: up to `MAX_WRITE_BATCH` (64) queued buffers in one `async_write`. One write per
-  frame made `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the 256.
+  frame made `send()` 48% of server CPU at 1000 sessions. Buffers in flight do not count toward the limits.
 - `on_write()` closes on error, otherwise writes what was queued meanwhile at once.
 - Except `no_buffer_space` (`ENOBUFS`, seen on macOS loopback under load): the kernel is short of memory, and
   asio has no readiness event for it. `retry_write()` drops the bytes already sent from the views and writes the
   rest after `WRITE_RETRY_DELAY` (10 ms). Still failing `WRITE_RETRY_LIMIT` (1 s) after the first failure closes.
-  Meanwhile `send()` only queues, so the 256 limit still applies.
+  Meanwhile `send()` only queues, so the limits still apply.
 - The write uses `bind_immediate_executor(executor())`: a write that finishes inside the call completes there
-  instead of posting. Recursion ends within 256 / 64 writes.
-- Do not write inside `send()`. Tried: the sending thread then wrote to every recipient itself, one frame per
-  write, and throughput halved.
+  instead of posting. Recursion ends within 4096 / 64 writes.
+- Do not write inside `send()` otherwise. Tried: the sending thread then wrote to every recipient itself, one frame
+  per write, and throughput halved.
 - **`batch_` owns the bytes in flight**, because `close()` may clear the queue mid-write.
 - A send coroutine that popped after its await touched an empty deque and crashed about one run in five.
   The regression test is `test_close_during_write` in `smoke_test`.

@@ -20,7 +20,8 @@ Each server speaks only what `DummyClient` needs. The wire is `docs/protocol.md`
 
 - Frames: 4-byte big-endian length, then the body. A length below 2 or above 1 MiB closes the connection.
 - protobuf: each language's usual library parses requests and encodes replies. A broadcast encodes once.
-- Send queue: at most 256 frames per session; one more closes the connection, as in `NetworkServer`.
+- Send queue: at most 256 frames per session; one more closes the connection. `NetworkServer` had the same limit when
+  the comparison was measured.
 - `TCP_NODELAY` is on, as in `NetworkServer`.
 - Read and write buffers are the language's default size (Go `bufio` 4 KiB, Rust `BufReader`/`BufWriter` 8 KiB).
 - SIGINT and SIGTERM end the process. `tools/bench.sh` stops servers with SIGINT, and a background job of a script starts with SIGINT ignored, so each server installs its own handler.

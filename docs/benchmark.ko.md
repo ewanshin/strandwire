@@ -18,6 +18,8 @@
 - 스크립트는 열린 파일 한도를 10240으로 올린다(macOS 기본값 256이면 세션 약 250개).
 - `--bin`의 기본값은 Release 프리셋의 출력(`build/linux-release/bin`, `build/macos-release/bin`)이다.
 - `--server <command>`는 `NetworkServer` 대신 비교 서버를 띄운다(`docs/specs/bench-servers.ko.md`).
+- 결과는 세션당 송신 큐 한도 256프레임에서 쟀다. 지금 한도는 1 MiB 또는 4096프레임이다
+  (`docs/architecture.ko.md`, "세션 생명주기"). 세션이 `send queue overflow`로 닫힌 칸은 달라질 수 있다.
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
@@ -274,8 +276,8 @@ Linux와 같은 설정: 클라이언트 프로세스 8개, 실행당 20초, 칸�
   그 칸은 서버가 아니라 클라이언트가 정한다.
 - macOS에서 세션 1000개일 때 서버는 스레드 수와 상관없이 500k에서 모든 세션을 유지했다. 그 위에서는 모든 스레드
   수에서 세션을 잃었고, 스레드 1개가 가장 나았다.
-- 과부하에서 서서히 느려지지 않는다. 송신 큐가 256 프레임에 닿은 세션은 닫히고(`send queue overflow`), 전달량이
-  더 낮은 부하에서보다 떨어진다.
+- 과부하에서 서서히 느려지지 않는다. 송신 큐가 찬 세션은 닫히고(`send queue overflow`), 전달량이 더 낮은
+  부하에서보다 떨어진다.
 
 ## 보여 주지 못하는 것
 

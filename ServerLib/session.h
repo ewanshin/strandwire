@@ -53,7 +53,17 @@ public:
     using executor_type = asio::io_context::executor_type;
     using socket_type = asio::basic_stream_socket<asio::ip::tcp, executor_type>;
 
-    static constexpr std::size_t MAX_SEND_QUEUE = 256;
+    // A session whose queue would pass MAX_SEND_QUEUE_BYTES is closed (a slow reader). Bytes, not frames: a burst of
+    // small broadcasts must not close a client that reads, and memory is what the limit protects.
+    // MAX_SEND_QUEUE_FRAMES only bounds the recursion of writes that complete inside the call
+    // (MAX_SEND_QUEUE_FRAMES / MAX_WRITE_BATCH = 64 levels); 1 MiB of 256-byte chat frames is 4096.
+    //
+    // 큐가 MAX_SEND_QUEUE_BYTES를 넘게 될 세션은 닫는다(느린 수신자). 프레임이 아니라 바이트다: 작은 브로드캐스트가
+    // 몰려도 읽고 있는 클라이언트를 닫으면 안 되고, 한도가 지키는 것은 메모리다. MAX_SEND_QUEUE_FRAMES는 호출 안에서
+    // 끝나는 쓰기의 재귀만 제한한다(MAX_SEND_QUEUE_FRAMES / MAX_WRITE_BATCH = 64단계). 256바이트 채팅 프레임으로
+    // 1 MiB는 4096개다.
+    static constexpr std::size_t MAX_SEND_QUEUE_BYTES = 1024 * 1024;
+    static constexpr std::size_t MAX_SEND_QUEUE_FRAMES = 4096;
     // Most frames one async_write takes from the queue. 64 is the most buffers asio passes to one
     // writev/WSASend, so a larger batch would be split anyway.
     //
@@ -199,6 +209,9 @@ private:
     // encoded packets waiting for the next write
     // 다음 쓰기를 기다리는 인코딩된 패킷
     std::deque<lpn::shared_buffer> send_queue_;
+    // total size of the frames in send_queue_
+    // send_queue_에 있는 프레임 크기의 합
+    std::size_t queued_bytes_ = 0;
     // an async_write is in flight
     // async_write가 진행 중이다
     bool writing_ = false;

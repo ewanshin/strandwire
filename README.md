@@ -21,7 +21,8 @@ Design highlights
 - One shard per worker thread: its own `io_context` and its own sessions. Session code needs no strand and no lock.
 - A broadcast is one post per shard. Each shard queues the packet on its sessions and writes them in one flush.
   All recipients share one encoded buffer.
-- A session whose send queue exceeds 256 buffers is closed, so a slow reader cannot grow server memory without limit.
+- A session whose send queue would exceed 1 MiB (or 4096 frames) is closed, so a slow reader cannot grow server
+  memory without limit.
 - Closing a session while a write was in flight crashed about one run in five. The fix has a regression test that
   provokes the race 100 times (`test_close_during_write`).
 
