@@ -237,6 +237,32 @@ Server memory over all loads (`VmHWM`):
   counts frames not yet handed to the kernel, so it did not trigger.
 - Go and Rust use their default buffer sizes (4 KiB and 8 KiB per direction). With 64 KiB they used 100-200 MB.
 
+### Where the one-thread gap comes from
+
+Profiled at 1 thread with `perf record -g -e cpu-clock` (kernel stacks need `kernel.perf_event_paranoid=-1`). Send
+calls were counted with an `LD_PRELOAD` shim, because `syscw` in `/proc/<pid>/io` does not count `sendmsg` or
+`send`. Client wakeups are the voluntary context switches of the `DummyClient` processes.
+
+| Load | Server | Frames per send call | Client wakeups/s | Messages per wakeup | Server CPU in `__wake_up_sync_key` |
+|---|---|---|---|---|---|
+| 1M | `NetworkServer` | 2.2 | 8,427 | 114 | 10% |
+| 1M | Rust tokio | 9.6 | 91,849 | 10.5 | 58% |
+| 4M | `NetworkServer` | 12.8 | 2,157 | 1,778 | 3.6% |
+| 4M | Rust tokio | 13.7 | 63,626 | 21.5 | 50% |
+
+- Every server spent 70-83% of its CPU in the kernel. User code was 10-22%.
+- On loopback the sending thread also runs the receiver's TCP input and wakes the receiving client
+  (`tcp_data_queue` → `sock_def_readable` → `__wake_up_sync_key`).
+- `NetworkServer` writes to every session of a shard in one flush pass, so a client wakes once and finds many
+  sockets ready. tokio's writer tasks write as each one wakes, spread over time, so nearly every `send` wakes a
+  sleeping client.
+- Rust stayed near 100k `send` calls per second at every load. Its batches grew (9.6 to 13.7 frames), but the
+  wakeups kept the cost per call high.
+- Node.js made one `write` per frame (476k per second at 1M). Go made one `write` per 3.5 frames, and its user
+  time went to the scheduler (`lock2`, `selectgo`, `gopark`). Their client wakeups were not measured.
+- This wakeup cost lands on the server only because the clients share its machine. Over a real network the
+  receiver's wakeups run on the client machines, so these loopback tables overstate the one-thread gap for Rust.
+
 ## What this shows
 
 - Throughput matches N² while the server keeps up: 10k at 100 sessions, 90k at 300 sessions.
@@ -262,6 +288,7 @@ Server memory over all loads (`VmHWM`):
 - **CPU architecture alone.** Linux was measured only on x86 and macOS only on ARM.
 - **Other servers tuned for this load.** The comparison servers are written the usual way, not optimised.
 - **Other servers on macOS.** The comparison ran on Linux only.
+- **The comparison over a real network.** On loopback each server also pays for waking its clients.
 
 ## Known issues
 

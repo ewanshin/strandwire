@@ -64,7 +64,8 @@ Performance
 - On macOS the server keeps every session at 500k. Above it, more than one thread loses most sessions on loopback.
   The limit is in the macOS kernel, not the CPU or the server code.
 - With one thread it keeps every session up to 4M; Rust tokio keeps them up to 1M and Go loses some at 500k.
-  With 4 threads Rust and Go also keep every session up to 4M
+  With 4 threads Rust and Go also keep every session up to 4M. Loopback widens the one-thread gap: the server
+  also pays for waking its clients, and Rust's spread-out writes wake them far more often
   ([comparison](docs/benchmark.md#comparison-with-other-implementations)).
 
 Method, all thread counts and the macOS results: [`docs/benchmark.md`](docs/benchmark.md).
