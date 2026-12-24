@@ -17,10 +17,11 @@
   범위가 겹치지 않는다. 프로세스 하나는 단일 스레드라서 먼저 병목이 된다.
 - 스크립트는 열린 파일 한도를 10240으로 올린다(macOS 기본값 256이면 세션 약 250개).
 - `--bin`의 기본값은 Release 프리셋의 출력(`build/linux-release/bin`, `build/macos-release/bin`)이다.
+- `--server <command>`는 `NetworkServer` 대신 비교 서버를 띄운다(`docs/specs/bench-servers.ko.md`).
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
-               [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
+               [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765] [--server <command>]
 ```
 
 `--interval-ms`는 값을 하나만 받는다. 아래 세션 1000개 표는 셸 반복문으로 얻었다:
@@ -43,6 +44,7 @@ done
 | `client CPU % (max)` | 가장 바쁜 클라이언트 프로세스. 100에 가까우면 클라이언트가 병목이다 |
 | `all logged in` | 모든 반복에서 모든 `DummyClient`가 0으로 끝났다 |
 | `connected` | 반복 중 끝까지 연결이 남은 세션 수의 최솟값 |
+| `server MB` | 서버 메모리: Linux는 시작 뒤 최대값(`VmHWM`), macOS는 현재 크기 |
 
 ## 프로파일
 

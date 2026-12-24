@@ -17,10 +17,11 @@ Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and
   `--first-index` ranges. One process is single-threaded and becomes the bottleneck first.
 - The script raises the open file limit to 10240 (macOS defaults to 256, about 250 sessions).
 - `--bin` defaults to the Release preset's output (`build/linux-release/bin`, `build/macos-release/bin`).
+- `--server <command>` runs a comparison server instead of `NetworkServer` (`docs/specs/bench-servers.md`).
 
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
-               [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
+               [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765] [--server <command>]
 ```
 
 `--interval-ms` takes one value. The 1000-session tables below came from shell loops:
@@ -43,6 +44,7 @@ done
 | `client CPU % (max)` | The busiest client process; near 100 means the client is the bottleneck |
 | `all logged in` | Every `DummyClient` exited 0 in every repeat |
 | `connected` | Fewest sessions still open at the end of any repeat |
+| `server MB` | Server memory: peak since start on Linux (`VmHWM`), current size on macOS |
 
 ## Profiling
 

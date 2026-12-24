@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Runs NetworkServer and DummyClient for every threads x sessions x clients combination and prints a
 # Markdown table. Server and clients run on the same machine over loopback. With --clients K the
-# sessions are split over K DummyClient processes that run at the same time.
+# sessions are split over K DummyClient processes that run at the same time. --server runs another
+# server instead of NetworkServer, as `<command> --ip 127.0.0.1 --port <port> --threads <threads>`.
 # Usage: tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
-#                       [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765]
+#                       [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765] [--server <command>]
 #
 # NetworkServer와 DummyClient를 threads x sessions x clients 조합마다 띄우고 Markdown 표를 출력한다.
 # 서버와 클라이언트는 같은 기계에서 루프백으로 돈다. --clients K이면 세션을 동시에 도는
-# DummyClient 프로세스 K개에 나눈다.
+# DummyClient 프로세스 K개에 나눈다. --server는 NetworkServer 대신 다른 서버를
+# `<명령> --ip 127.0.0.1 --port <포트> --threads <스레드 수>`로 띄운다.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +24,7 @@ duration=20
 interval=1000
 repeat=3
 port=18765
+server=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -33,6 +36,7 @@ while [ $# -gt 0 ]; do
         --interval-ms) interval="$2" ;;
         --repeat) repeat="$2" ;;
         --port) port="$2" ;;
+        --server) server="$2" ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift 2
@@ -83,13 +87,26 @@ cpu_seconds()
     fi
 }
 
+# Server memory in MB: the peak since the server started on Linux (it runs for one thread count), the
+# current size on macOS.
+#
+# 서버 메모리(MB): Linux는 서버가 시작한 뒤의 최대값(서버는 스레드 수 하나 동안 돈다), macOS는 현재 크기.
+rss_mb()
+{
+    if [ -r "/proc/$1/status" ]; then
+        awk '/^VmHWM:/ { printf "%.0f", $2 / 1024 }' "/proc/$1/status"
+    else
+        ps -o rss= -p "$1" | awk '{ printf "%.0f", $1 / 1024 }'
+    fi
+}
+
 # "connected" is the fewest sessions still connected at the end of any repeat; fewer than "sessions"
 # means the server closed some (for example on send queue overflow).
 #
 # "connected"는 반복 실행 중 끝까지 연결이 남은 세션 수의 최솟값이다. "sessions"보다 작으면 서버가
 # 일부를 닫았다는 뜻이다(예: 송신 큐 넘침).
-echo "| threads | sessions | clients | interval ms | chats_received/s | latency p50 ms | latency p99 ms | server CPU % | client CPU % (max) | all logged in | connected |"
-echo "|---|---|---|---|---|---|---|---|---|---|---|"
+echo "| threads | sessions | clients | interval ms | chats_received/s | latency p50 ms | latency p99 ms | server CPU % | client CPU % (max) | all logged in | connected | server MB |"
+echo "|---|---|---|---|---|---|---|---|---|---|---|---|"
 
 # The server refuses to start when backlog or max_sessions exceed the OS limits. 128 is allowed
 # everywhere (the client processes start 0.25 s apart, so the queue never fills); max_sessions is the
@@ -103,11 +120,18 @@ max_sessions="$(echo "$sessions" | tr ' ' '\n' | awk '$1 + 0 > m { m = $1 + 0 } 
 
 for t in $threads; do
     printf '{"listen_config":{"port":%s,"threads":%s,"backlog":128,"max_sessions":%s},"log_config":{"level":"warn"}}\n' "$port" "$t" "$max_sessions" > "$work/server.json"
-    "$bin/NetworkServer" --ip 127.0.0.1 --config "$work/server.json" > "$work/server.log" 2>&1 &
+    if [ -n "$server" ]; then
+        # word splitting is intended: the command may carry its own arguments (node <script>)
+        # 단어 분리는 의도한 것이다: 명령이 자기 인자를 가질 수 있다(node <스크립트>)
+        # shellcheck disable=SC2086
+        $server --ip 127.0.0.1 --port "$port" --threads "$t" > "$work/server.log" 2>&1 &
+    else
+        "$bin/NetworkServer" --ip 127.0.0.1 --config "$work/server.json" > "$work/server.log" 2>&1 &
+    fi
     server_pid=$!
     sleep 1
     if ! kill -0 "$server_pid" 2>/dev/null; then
-        echo "NetworkServer did not start:" >&2
+        echo "server did not start:" >&2
         cat "$work/server.log" >&2
         exit 1
     fi
@@ -182,12 +206,12 @@ for t in $threads; do
                 ccpu="$ccpu $run_ccpu"
                 scpu="$scpu $(awk -v a="$cpu0" -v b="$cpu1" -v w="$wall" 'BEGIN { print (b - a) / w * 100 }')"
             done
-            printf '| %s | %s | %s | %s | %.0f | %s | %s | %.0f | %.0f | %s | %s |\n' "$t" "$n" "$k" "$interval" \
+            printf '| %s | %s | %s | %s | %.0f | %s | %s | %.0f | %.0f | %s | %s | %s |\n' "$t" "$n" "$k" "$interval" \
                 "$(echo "$tp" | tr ' ' '\n' | median)" \
                 "$(echo "$p50" | tr ' ' '\n' | median)" \
                 "$(echo "$p99" | tr ' ' '\n' | median)" \
                 "$(echo "$scpu" | tr ' ' '\n' | median)" \
-                "$(echo "$ccpu" | tr ' ' '\n' | median)" "$ok" "$conn"
+                "$(echo "$ccpu" | tr ' ' '\n' | median)" "$ok" "$conn" "$(rss_mb "$server_pid")"
         done
     done
 
