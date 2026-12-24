@@ -41,6 +41,9 @@ struct server_options
     // 이 값으로 받아들인다. 기본값: LOBBY 인스턴스 1.
     lpn::sid sid{0, 0, static_cast<std::uint16_t>(lpn::tunnel::lobby), 1};
     std::chrono::milliseconds session_timeout = lpn::SESSION_TIMEOUT;
+    // most members in one chat room; a join above it gets ROOM_FULL
+    // 채팅방 하나의 최대 인원. 넘는 입장은 ROOM_FULL을 받는다
+    unsigned max_room_members = 300;
 };
 
 // Owns the shards (one io_context per worker thread), the acceptor, the worker threads and the

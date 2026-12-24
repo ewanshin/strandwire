@@ -38,11 +38,14 @@ int main(int argc, char* argv[])
     int duration_sec = 0;
     int interval_ms = 1000;
     int first_index = 1001;
+    int rooms = 10;
+    int chats_per_room = 10;
 
     if (argc < 2)
         std::cout << "Usage: " << argv[0]
                   << " --ip 127.0.0.1 --port 10000 --session 100 --duration 10 [--interval-ms 1000]"
-                     " [--first-index 1001] [--log-level info] [--log-dir <folder>]\n";
+                     " [--rooms 10] [--chats-per-room 10] [--first-index 1001] [--log-level info]"
+                     " [--log-dir <folder>]\n";
     if (const char* v = option_value(argc, argv, "--ip"))
         ip = v;
     if (const char* v = option_value(argc, argv, "--port"))
@@ -57,9 +60,23 @@ int main(int argc, char* argv[])
     // 한 서버에 프로세스 여러 개를 붙이면 이름이 겹치지 않아야 한다. 프로세스마다 다른 범위를 준다.
     if (const char* v = option_value(argc, argv, "--first-index"))
         first_index = std::atoi(v);
+    // Each session joins a random room of 1..rooms, sends chats-per-room lines, leaves and picks another.
+    // --rooms 0 chats without rooms (the servers under bench/); --chats-per-room 0 never leaves.
+    //
+    // 세션마다 1..rooms 중 임의의 방에 들어가 chats-per-room줄을 보내고, 나가서 다른 방을 고른다.
+    // --rooms 0은 방 없이 채팅한다(bench/의 서버들). --chats-per-room 0은 나가지 않는다.
+    if (const char* v = option_value(argc, argv, "--rooms"))
+        rooms = std::atoi(v);
+    if (const char* v = option_value(argc, argv, "--chats-per-room"))
+        chats_per_room = std::atoi(v);
     if (interval_ms < 1)
     {
         std::cerr << "--interval-ms must be >= 1\n";
+        return 1;
+    }
+    if (rooms < 0 || chats_per_room < 0)
+    {
+        std::cerr << "--rooms and --chats-per-room must be >= 0\n";
         return 1;
     }
 
@@ -90,7 +107,8 @@ int main(int argc, char* argv[])
         const asio::ip::tcp::endpoint target(asio::ip::make_address(ip), port);
         for (int i = 0; i < sessions; ++i)
         {
-            auto s = std::make_shared<dummy_session>(io, first_index + i, std::chrono::milliseconds(interval_ms));
+            auto s = std::make_shared<dummy_session>(io, first_index + i, std::chrono::milliseconds(interval_ms), rooms,
+                                                     chats_per_room);
             s->start(target);
             list.push_back(std::move(s));
         }
@@ -130,6 +148,9 @@ int main(int argc, char* argv[])
     std::size_t logged_in = 0;
     std::size_t connected = 0;
     std::size_t chats = 0;
+    std::size_t rooms_joined = 0;
+    std::size_t room_full = 0;
+    std::size_t member_notis = 0;
     std::vector<double> latencies;
     for (const auto& s : list)
     {
@@ -138,6 +159,9 @@ int main(int argc, char* argv[])
         if (s->connected())
             ++connected;
         chats += s->chats_received();
+        rooms_joined += s->rooms_joined();
+        room_full += s->room_full();
+        member_notis += s->member_notis();
         latencies.insert(latencies.end(), s->latencies_ms().begin(), s->latencies_ms().end());
     }
 
@@ -160,6 +184,7 @@ int main(int argc, char* argv[])
               << " chats_received=" << chats << std::fixed << std::setprecision(1)
               << " throughput_msg_per_s=" << throughput << std::setprecision(3)
               << " latency_p50_ms=" << percentile(0.50) << " latency_p99_ms=" << percentile(0.99)
-              << " latency_samples=" << latencies.size() << '\n';
+              << " latency_samples=" << latencies.size() << " rooms_joined=" << rooms_joined
+              << " room_full=" << room_full << " member_notis=" << member_notis << '\n';
     return logged_in == static_cast<std::size_t>(sessions) ? 0 : 1;
 }

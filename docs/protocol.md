@@ -180,7 +180,12 @@ Dispatch:
 | `chat.login_res` | 2301176581 | 89 29 2B 05 | server → client |
 | `chat.chat_req` | 1118036162 | 42 A3 E0 C2 | client → server |
 | `chat.chat_res` | 1084480924 | 40 A3 DD 9C | server → client |
-| `chat.chat_noti` | 2575960202 | 99 8A 08 8A | server → everyone |
+| `chat.chat_noti` | 2575960202 | 99 8A 08 8A | server → room members |
+| `chat.join_room_req` | 939004844 | 37 F8 13 AC | client → server |
+| `chat.join_room_res` | 972560082 | 39 F8 16 D2 | server → client |
+| `chat.leave_room_req` | 2835538883 | A9 02 E3 C3 | client → server |
+| `chat.leave_room_res` | 2869094121 | AB 02 E6 E9 | server → client |
+| `chat.room_member_noti` | 1775779620 | 69 D8 3F 24 | server → room members |
 
 Fields:
 
@@ -194,6 +199,15 @@ Fields:
 | `chat_noti` | 1 | `player_id` | `int32` | required. The sender |
 | | 2 | `name` | `string` | required. Filled by the server; cannot be forged |
 | | 3 | `text` | `string` | required |
+| `join_room_req` | 1 | `room_id` | `int32` | required. 1 or more |
+| `join_room_res` | 1 | `error_code_` | `int32` | required |
+| | 2 | `room_id` | `int32` | optional. Only on success |
+| | 3 | `member_count` | `int32` | optional. Only on success. Includes the joiner |
+| `leave_room_req` | - | - | - | No fields |
+| `leave_room_res` | 1 | `error_code_` | `int32` | required |
+| `room_member_noti` | 1 | `player_id` | `int32` | required. The member who joined or left |
+| | 2 | `name` | `string` | required |
+| | 3 | `joined` | `bool` | required. `true` = joined, `false` = left |
 
 Server handling:
 
@@ -203,13 +217,27 @@ Server handling:
 | | Name empty, over 64 bytes, or not UTF-8 | `login_res{INVALID_NAME}` |
 | | Otherwise | `login_res{SUCCESS, player_id}` |
 | `chat_req` | Before login | `chat_res{NOT_LOGGED_IN}` |
-| | Not UTF-8 | `chat_res{INVALID_TEXT}`. No broadcast |
-| | Otherwise | `chat_res{SUCCESS}` then a `chat_noti` broadcast |
+| | Not in a room, or `join_room_res` not received yet | `chat_res{NOT_IN_ROOM}` |
+| | Not UTF-8 | `chat_res{INVALID_TEXT}`. Nothing is sent to the room |
+| | Otherwise | `chat_res{SUCCESS}`, then `chat_noti` to the room |
+| `join_room_req` | Before login | `join_room_res{NOT_LOGGED_IN}` |
+| | `room_id` < 1 | `join_room_res{INVALID_ROOM}` |
+| | In a room, or a join not answered yet | `join_room_res{ALREADY_IN_ROOM}` |
+| | The room has `room_config.max_members` members (default 300) | `join_room_res{ROOM_FULL}` |
+| | Otherwise | `join_room_res{SUCCESS, room_id, member_count}`. `room_member_noti{joined=true}` to the other members |
+| `leave_room_req` | Before login | `leave_room_res{NOT_LOGGED_IN}` |
+| | Not in a room | `leave_room_res{NOT_IN_ROOM}` |
+| | Otherwise | `leave_room_res{SUCCESS}`. `room_member_noti{joined=false}` to the remaining members |
 
-Broadcast:
+Rooms:
 
-- Recipients: every session with the LOBBY tunnel open, including the sender. Login state is not checked.
-- The sender receives `chat_res` first, then `chat_noti`.
+- A room exists while it has members. The first join creates it; the last member out removes it.
+- A session is in at most one room. To change rooms, leave first.
+- `chat_noti` goes to every member of the sender's room, including the sender. The sender receives `chat_res` first, then `chat_noti`.
+- Every member sees the room's `chat_noti` and `room_member_noti` in the same order.
+- No packet of a room arrives before `join_room_res` or after `leave_room_res`. So `chat_noti` carries no room id.
+- Three ways out: `leave_room_req`, DISCONNECT of the LOBBY tunnel, closing the connection. Each sends `room_member_noti{joined=false}` to the other members.
+- `room_member_noti` does not go to the member it names. There is no member list; `join_room_res` gives only the count.
 
 Message-level errors:
 
@@ -239,6 +267,10 @@ Message-level errors:
 | 201 | `ALREADY_LOGGED_IN` | This session is already logged in |
 | 202 | `INVALID_NAME` | Name empty, too long, or not UTF-8 |
 | 203 | `INVALID_TEXT` | Chat text not UTF-8 |
+| 204 | `ROOM_FULL` | The room has `room_config.max_members` members |
+| 205 | `INVALID_ROOM` | `room_id` < 1 |
+| 206 | `ALREADY_IN_ROOM` | In a room or joining one; leave first |
+| 207 | `NOT_IN_ROOM` | `chat_req` or `leave_room_req` outside a room |
 
 Ranges (100 per domain): 1-99 system, 100-199 auth, 200-299 lobby, 300-399 item, 400-499 quest, 500-599 region.
 
@@ -251,9 +283,14 @@ client                                       server
     |<-- CONNECT  tunnel=11 sid=0.0.11.1 -------|   accepted; use this sid in later DATA
     |--- DATA chat.login_req{name} ------------>|
     |<-- DATA chat.login_res{0, player_id} -----|
+    |--- DATA chat.join_room_req{room_id} ----->|
+    |<-- DATA chat.join_room_res{0, id, n} -----|   n members, the client included
+                                                    room_member_noti{joined=true} to the others
     |--- DATA chat.chat_req{text} ------------->|
     |<-- DATA chat.chat_res{0} -----------------|
-    |<-- DATA chat.chat_noti{id, name, text} ---|   also to every other session with the tunnel open
+    |<-- DATA chat.chat_noti{id, name, text} ---|   also to every other member of the room
+    |--- DATA chat.leave_room_req{} ----------->|
+    |<-- DATA chat.leave_room_res{0} -----------|   room_member_noti{joined=false} to the others
     |--- HEARTBEAT NOOPREQ -------------------->|   every 3 seconds
     |<-- HEARTBEAT NOOPRES ---------------------|
 ```
@@ -308,6 +345,26 @@ CONNECT accept, 14 bytes:
 00 00 00 1B | 03 | 0B | 00 00 00 00 00 0B 00 01 | 99 8A 08 8A | 08 01 12 05 61 6C 69 63 65 1A 02 68 69
 ```
 
+`chat.join_room_req{room_id=7}`, 20 bytes:
+```
+00 00 00 10 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 37 F8 13 AC | 08 07
+```
+
+`chat.join_room_res{error_code_=0, room_id=7, member_count=12}`, 24 bytes:
+```
+00 00 00 14 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 39 F8 16 D2 | 08 00 10 07 18 0C
+```
+
+`chat.leave_room_req{}`, 18 bytes:
+```
+00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | A9 02 E3 C3
+```
+
+`chat.room_member_noti{player_id=1, name="alice", joined=true}`, 29 bytes:
+```
+00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01
+```
+
 NOOPREQ and NOOPRES, 6 bytes each:
 ```
 00 00 00 02 | 06 | 03
@@ -328,7 +385,8 @@ FAILED in reply to a REGION anycast CONNECT, 14 bytes. `type_` = 4, `param_` = 1
 5. Send CONNECT right after connecting. Store the sid from the accept packet and use it in later DATA.
 6. Send NOOPREQ every 3 seconds. Without it the server closes the connection after 5 seconds.
 7. Strings are UTF-8.
-8. Compare your output byte by byte with the examples in section 11.
+8. Send `join_room_req` before chatting. Outside a room `chat_req` gets `NOT_IN_ROOM`.
+9. Compare your output byte by byte with the examples in section 11.
 
 ## 13. Design decisions
 

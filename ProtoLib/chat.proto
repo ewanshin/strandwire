@@ -30,18 +30,55 @@ message chat_req
     required string text = 1;
 }
 
-// Acknowledges chat_req to the sender only.
-// chat_req에 대한 응답이다. 보낸 쪽에만 간다.
+// Acknowledges chat_req to the sender only. Outside a room, or before join_room_res, it is NOT_IN_ROOM.
+// chat_req에 대한 응답이다. 보낸 쪽에만 간다. 방 밖이거나 join_room_res 전이면 NOT_IN_ROOM이다.
 message chat_res
 {
     required int32 error_code_ = 1;
 }
 
-// Broadcast to every session that has the LOBBY tunnel open, the sender included.
-// LOBBY 터널을 연 모든 세션에 브로드캐스트한다. 보낸 쪽도 포함한다.
+// Sent to every member of the sender's room, the sender included.
+// 보낸 쪽 방의 모든 멤버에게 보낸다. 보낸 쪽도 포함한다.
 message chat_noti
 {
     required int32 player_id = 1;
     required string name = 2;
     required string text = 3;
+}
+
+// Enter a chat room; a room exists while it has members. One room at a time: leave before joining
+// another. chat_req works from join_room_res on.
+//
+// 채팅방에 들어간다. 방은 멤버가 있는 동안 존재한다. 한 번에 방 하나다: 다른 방에 들어가려면 먼저 나간다.
+// chat_req는 join_room_res부터 쓸 수 있다.
+message join_room_req
+{
+    required int32 room_id = 1; // 1 or more / 1 이상
+}
+
+message join_room_res
+{
+    required int32 error_code_ = 1;
+    optional int32 room_id = 2;      // on success / 성공일 때
+    optional int32 member_count = 3; // on success, the joiner included / 성공일 때, 들어온 사람 포함
+}
+
+// Leave the current room. No chat_noti from it arrives after leave_room_res.
+// 지금 방에서 나간다. leave_room_res 뒤에는 그 방의 chat_noti가 오지 않는다.
+message leave_room_req
+{
+}
+
+message leave_room_res
+{
+    required int32 error_code_ = 1;
+}
+
+// To the other members of a room when someone joins or leaves it (a closed connection leaves too).
+// 누군가 방에 들어오거나 나갈 때 그 방의 다른 멤버에게 보낸다(연결이 끊겨도 나간 것이다).
+message room_member_noti
+{
+    required int32 player_id = 1;
+    required string name = 2;
+    required bool joined = 3; // true = joined, false = left / true = 입장, false = 퇴장
 }

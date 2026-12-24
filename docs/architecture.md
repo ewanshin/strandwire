@@ -34,6 +34,10 @@ Latest tag `v1.0.0` (2026-12-22).
   - Windows: CMake, and the VS solution in Debug and Release.
   - Linux (WSL2): also with `ulimit -n 256`.
   - macOS: with the stock limits (`kern.ipc.somaxconn` 128, `ulimit -n` 256), and `smoke_test` 20 times in a row.
+- Chat rooms (2026-12-25, new messages, no change to existing bytes): verified on Windows and Linux; macOS not yet.
+  - Windows: CMake and the VS solution in Debug and Release, 0 warnings, all four tests. `smoke_test` 50 times in a
+    row on CMake Debug and VS Release. `NetworkClient` `/join`, `/leave` and `DummyClient` with 100 sessions in 5 rooms.
+  - Linux (WSL2): `linux` and `linux-release`, all four tests. `smoke_test` 50 times (Release) and 20 times (Debug).
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.
@@ -139,9 +143,10 @@ All server logic. Server features are almost always changed here. Details in "Ar
 - `server_config` - configuration: identity from the command line, environment from the JSON file, validation,
   `describe()`.
 - `server` - acceptor, worker threads, start/stop, `server_options`.
-- `shard` - one worker thread's `io_context` and the sessions on it: local broadcast, write flush.
+- `shard` - one worker thread's `io_context` and the sessions on it: the rooms it owns, room members living on it,
+  write flush.
 - `session` - one connection: receive coroutine, send queue and writes, tunnel table, timeout watchdog.
-- `session_manager` - the shards, per-tunnel broadcast, session count, id allocation.
+- `session_manager` - the shards, room join/leave/send, session count, id allocation.
 - `lobby_service` - message handlers of the LOBBY tunnel.
 
 It is a library so that `smoke_test` can run the server in the same process. Consumers: `NetworkServer` and `smoke_test`.
@@ -209,7 +214,7 @@ Command line (`parse_command_line`):
 | `--config <file>` | none (all defaults) | JSON parsed with protobuf `JsonStringToMessage`; unknown keys are errors |
 
 Environment file (schema `ProtoLib/lobby_config.proto`, package `config`). The root message `lobby_config` has
-one section per concern, so the JSON reads `{ "log_config": {...}, "listen_config": {...} }`:
+one section per concern, so the JSON reads `{ "log_config": {...}, "listen_config": {...}, "room_config": {...} }`:
 
 | Key | Default | Valid |
 |---|---|---|
@@ -218,6 +223,7 @@ one section per concern, so the JSON reads `{ "log_config": {...}, "listen_confi
 | `listen_config.session_timeout_ms` | 5000 | >= 1 |
 | `listen_config.backlog` | 1024 | 1..65535; above the OS limit the server refuses to start (exit code 2) |
 | `listen_config.max_sessions` | 1000 | 1..1000000; above `ulimit -n` minus 64 the server refuses to start (exit code 2) |
+| `room_config.max_members` | 300 | 1..65535; a join above it gets `ROOM_FULL` |
 | `log_config.level` | info | trace..fatal, off |
 | `log_config.dir` | none (file log off) | folder |
 | `log_config.console` | true | `false` turns the console sink off (tests, services) |
@@ -240,7 +246,10 @@ The console chat client for humans. Used to check server features by hand.
 Usage: `NetworkClient <host> <port> <name>`.
 
 - On connect it opens the LOBBY tunnel by anycast, receives the server's sid, and logs in automatically.
-- One input line = one chat message. `quit` exits.
+- One input line = one chat message, sent to the current room. `/join <room>` enters a room, `/leave` leaves it.
+  `quit` exits.
+- Join and leave results and the room's member notices are log lines. Chat outside a room logs
+  `CHAT FAILED [NOT_IN_ROOM]`.
 - Sends a NOOP heartbeat every 3 seconds.
 - The `io_context` runs on a background thread; the main thread only reads stdin. Input is handed to the io
   thread with `asio::post`, keeping socket access single-threaded.
@@ -252,15 +261,22 @@ The load-test client. The automated tests do not cover concurrency or broadcast 
 server's threading or send path, verify with this.
 
 - N sessions on a single-threaded `io_context`.
-- Per session: open the tunnel → log in as `UserName<n>` → random delay of 0..interval-1 ms → chat every interval.
-  Heartbeats too.
+- Per session: open the tunnel → log in as `UserName<n>` → random delay of 0..interval-1 ms → repeat:
+  1. Join a random room of 1..`--rooms`, not the previous one. `ROOM_FULL`: wait one interval and pick another.
+  2. Chat `--chats-per-room` lines, one per interval.
+  3. Wait one interval, so the last line's echo arrives, then leave.
+- Heartbeats too.
 - Each chat line ends with `#<seq>`. When the session receives its own line back (`chat_noti` with its name and a
   pending `<seq>`), the round trip is one latency sample. The wire does not change.
-- Options: `--ip --port --session --duration --interval-ms` (default 1000) `--first-index` (default 1001).
+- Options: `--ip --port --session --duration --interval-ms` (default 1000) `--first-index` (default 1001)
+  `--rooms` (default 10) `--chats-per-room` (default 10).
+- `--rooms 0` chats without joining, for the servers under `bench/`, which have no rooms. NetworkServer answers
+  it with `NOT_IN_ROOM`. `--chats-per-room 0` never leaves the first room.
 - `--first-index` is the first `<n>` of `UserName<n>`. Several processes against one server need disjoint ranges.
 - `--duration` (seconds) 0 runs forever. Otherwise it prints one statistics line after that time and exits:
-  `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples`
-  (`key=value`, parsed by `tools/bench.sh`).
+  `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples
+  rooms_joined room_full member_notis` (`key=value`, parsed by `tools/bench.sh`).
+  - `room_full` counts joins answered `ROOM_FULL`; `member_notis` counts `room_member_noti` received.
   - `connected` counts sessions still open at the end. Fewer than `logged_in` means the server closed some.
   - `throughput_msg_per_s` is `chats_received` over the whole run, including the connect and login ramp.
   - Latency percentiles are nearest-rank over all samples; 0 when there are none.
@@ -280,7 +296,7 @@ Checks:
 - sid assembly/decomposition/text/parsing.
 - Three published FNV-1a 32-bit test vectors.
 - Full byte strings of three golden packets: NOOP heartbeat, LOBBY anycast CONNECT, DATA carrying `chat.login_req`.
-- The 10 byte examples of `docs/protocol.md` section 11 and the 5 msgid values of section 8 (`test_documented_examples`).
+- The 14 byte examples of `docs/protocol.md` section 11 and the 10 msgid values of section 8 (`test_documented_examples`).
 - Decode rejection: short tunnel packet, tunnel id ≥ 32, shorter than the header.
 - `read_frame` rejecting an oversized frame.
 - Loopback round trip.
@@ -310,15 +326,27 @@ End-to-end test that starts a real server and connects over real TCP sockets. Ru
 - Empty name → `INVALID_NAME`.
 - Two clients log in with different ids.
 - Duplicate login → `ALREADY_LOGGED_IN`.
+- Chat outside a room → `chat_res{NOT_IN_ROOM}`.
+- Both join room 1; the first gets `room_member_noti` for the second.
 - Chat → the sender gets `chat_res` then `chat_noti`, the other client gets `chat_noti`.
-- UTF-8 Korean chat is broadcast unchanged.
-- CP949 bytes are rejected with `INVALID_TEXT` and not broadcast.
+- UTF-8 Korean chat reaches the room unchanged.
+- CP949 bytes are rejected with `INVALID_TEXT` and not sent to the room.
   The one `invalid UTF-8` line protobuf prints here is expected.
 - NOOP/PING heartbeat replies.
 - Unknown msgid and unknown packet type (`type_` 0x7F) keep the connection up.
 - DATA after DISCONNECT → FAILED.
 - Malformed frame (a CONNECT too short to hold the sid) → connection closed.
 - Closing the socket → session count drops.
+
+`test_rooms`: 4 threads, a cap of 3, five clients. Rooms 7 and 8 have different owner shards.
+
+- Before login: `join_room_req` and `leave_room_req` → `NOT_LOGGED_IN`.
+- `room_id` 0 and -5 → `INVALID_ROOM`. Leave and chat outside a room → `NOT_IN_ROOM`. A second join → `ALREADY_IN_ROOM`.
+- Three join room 7 with counts 1, 2, 3; each earlier member gets `room_member_noti`. The fourth → `ROOM_FULL`.
+- A chat in room 7 reaches its three members and nobody in room 8, and the other way round.
+- `leave_room_req`: the others get `room_member_noti{joined=false}`; chat then reaches the rest only.
+- A closed connection leaves its room and frees its place. A room emptied and joined again counts 1.
+- DISCONNECT of the LOBBY tunnel leaves the room.
 
 `test_close_during_write`: regression test. Provokes the race between the server closing a session and a
 reply still in flight, 100 times. See the send-queue rule in "Session lifecycle".
@@ -330,15 +358,15 @@ session count is still 0. After `start()` the queued connection is accepted and 
 
 `test_send_queue_overflow`: a client that stops reading (4 KiB receive buffer) is closed with `send queue overflow`
 after 40-90 lines of 32 KiB, depending on the OS's socket buffers. The sender keeps at most 8 lines unanswered,
-stays connected and gets every `chat_res`.
+stays connected and gets every `chat_res`. Both are in room 1.
 
-`test_broadcast_load`: 4 threads, 40 clients send 25 lines each at once. Every client receives all 1000
+`test_broadcast_load`: 4 threads, 40 clients in room 1 send 25 lines each at once. Every client receives all 1000
 `chat_noti`, each sender's lines in order. It found both send-queue fixes in "Session lifecycle": the write at a full
 queue (24 of 50 Linux Release runs failed without it) and the byte limit (9 of 50 Windows Debug runs).
 
 `test_fuzz_frames`: 150 connections send 1-12 random frames each (fixed seed), mostly well-framed with a defined
 type, a tunnel id near 32 and a known msgid, sometimes raw noise, then a heartbeat. Each connection is answered or
-closed. Afterwards a clean client logs in and chats. protobuf logging is silenced meanwhile.
+closed. Afterwards a clean client logs in, joins a room and chats. protobuf logging is silenced meanwhile.
 
 ### app_test
 
@@ -395,7 +423,8 @@ section only states what the server code relies on.
   reported by the runtime is hashed at registration time, so there is no hand-maintained id table and a renamed
   message shows up immediately as "unknown msgid".
 - **Flow**: TCP connect → CONNECT (LOBBY, anycast `0.0.11.0`) → server's CONNECT (`0.0.11.1`) →
-  `login_req`/`login_res` → `chat_req` → `chat_res` + `chat_noti`. The client sends NOOPREQ every 3 seconds.
+  `login_req`/`login_res` → `join_room_req`/`join_room_res` → `chat_req` → `chat_res` + `chat_noti` to the room.
+  The client sends NOOPREQ every 3 seconds.
   The server drops a connection after 5 seconds without any packet.
 
 **All strings are UTF-8.** That is the rule for protobuf `string` fields.
@@ -435,11 +464,33 @@ logging unknown msgids, answering DATA on a closed tunnel with FAILED, and so on
   shard's thread, so a session needs no strand and holds no lock.
 - The shard's session map is touched only on its thread. The session count and the id counters are atomics.
   The server code holds no mutex; asio still locks internally for a post from another thread.
-- Broadcast: one `asio::post` per shard, not per session. The shard then calls `send()` on each of its sessions
-  that has the tunnel open. One encoded packet (`shared_buffer`) is shared by every recipient.
+- Room delivery: one `asio::post` per shard with members, not per session. The shard then calls `send()` on each
+  of its members that has the tunnel open. One encoded packet (`shared_buffer`) is shared by every recipient.
+  Details in "Chat rooms".
 - Anything that touches a session from another thread must post to its shard the same way.
 - Cost: no work stealing. A busy shard cannot hand sessions to an idle thread, so a slow handler delays every
   session on its shard.
+
+### Chat rooms (`session_manager`, `shard`)
+
+The protocol side (messages, errors, guarantees) is in `docs/protocol.md` section 8.
+
+- Each room is owned by one shard, `room_id % shards`. The owner alone keeps the member list and the member count
+  per shard, so the cap check, joins, leaves and the room's packets are ordered in one place.
+- Each shard keeps `room id → members living here`. Delivery to them is plain calls on that shard.
+- Join: the session's shard marks it `joining` and posts to the owner. The owner checks the cap, adds the member and
+  sends `room_member_noti` to the others. It then posts back; the session's shard adds the session to its local list
+  and sends `join_room_res`. Room packets that the owner sends later arrive after that answer.
+- Chat: the session's shard posts the encoded `chat_noti` to the owner. The owner sends it to its own members with
+  plain calls and posts it once to each other shard that has members.
+- Leave: the session's shard removes it from its local list first, so no later room packet reaches it, then posts to
+  the owner. The owner removes it and sends `room_member_noti` to the rest.
+- `close()` and DISCONNECT of the LOBBY tunnel leave the same way. A session that closes while joining is removed when
+  the owner's answer comes back.
+- Cost of one line: one post to the owner (none if it is the sender's shard), one post per other shard with members,
+  one queue push per member. Encoded once.
+- A room with members on every shard costs a post to every shard per line. Rooms of at most a few hundred
+  (`room_config.max_members`, default 300) keep that bounded.
 
 ### Session lifecycle (`ServerLib/session.cpp`)
 
@@ -455,7 +506,8 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
   anycast or exactly the server sid. Recorded in the table and answered with CONNECT carrying the real sid. Otherwise FAILED.
 - DATA: FAILED if the tunnel is closed. Otherwise handed to the LOBBY dispatcher.
   `unknown_msgid`/`not_initialized` are logged and ignored; `too_short`/`parse_error` close the connection.
-- DISCONNECT: closes the tunnel and replies DISCONNECT only when the sid equals the table value.
+- DISCONNECT: closes the tunnel and replies DISCONNECT only when the sid equals the table value. Closing LOBBY
+  leaves the room.
 - Heartbeat: NOOPREQ → NOOPRES, PINGREQ → PINGRES.
 - Any received packet refreshes the last-receive time.
 
@@ -487,16 +539,17 @@ A session owns a tunnel table (`tunnel id → bound sid`, size 32, 0 = closed). 
 - A send coroutine that popped after its await touched an empty deque and crashed about one run in five.
   The regression test is `test_close_during_write` in `smoke_test`.
 - Never assume a container's state across a co_await or an async completion.
-- `shard::broadcast_local()` may close a session (queue overflow) while it walks the map, so `shard::remove()`
-  defers the erase until the loop ends.
+- `shard::room_broadcast_local()` may close a member (queue overflow) while it walks the room's list, so
+  `shard::remove()` and `shard::room_local_remove()` defer the erase until the loop ends.
 
 `close()` is idempotent: cancels the watchdog and retry timers, closes the socket, clears the queue and the tunnel table,
-removes the session from its shard's map. The object is freed once the map, the running coroutines and a write in
+leaves the room, removes the session from its shard's map. The object is freed once the map, the running coroutines and a write in
 flight drop their references.
 
 ### Server start/stop (`ServerLib/server.cpp`)
 
-- `server(server_options)`. Options: `ip`, `port`, `threads`, `sid`, `session_timeout`.
+- `server(server_options)`. Options: `ip`, `port`, `threads`, `sid`, `session_timeout`, `backlog`, `max_sessions`,
+  `max_room_members`.
 - The constructor registers the LOBBY handlers; a msgid collision throws.
 - `init_instance()`: open/bind/listen. The port is held and the OS queues connections; nothing is accepted.
   The queue length is `listen_config.backlog`. A burst of connects larger than the queue gets reset.

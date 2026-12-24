@@ -3,13 +3,18 @@
 # Markdown table. Server and clients run on the same machine over loopback. With --clients K the
 # sessions are split over K DummyClient processes that run at the same time. --server runs another
 # server instead of NetworkServer, as `<command> --ip 127.0.0.1 --port <port> --threads <threads>`.
+# --rooms and --chats-per-room go to DummyClient, --max-members to the server's room_config. The servers
+# under bench/ have no rooms: run them with --rooms 0.
 # Usage: tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
 #                       [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765] [--server <command>]
+#                       [--rooms 10] [--chats-per-room 10] [--max-members 300]
 #
 # NetworkServer와 DummyClient를 threads x sessions x clients 조합마다 띄우고 Markdown 표를 출력한다.
 # 서버와 클라이언트는 같은 기계에서 루프백으로 돈다. --clients K이면 세션을 동시에 도는
 # DummyClient 프로세스 K개에 나눈다. --server는 NetworkServer 대신 다른 서버를
 # `<명령> --ip 127.0.0.1 --port <포트> --threads <스레드 수>`로 띄운다.
+# --rooms와 --chats-per-room은 DummyClient에, --max-members는 서버의 room_config에 간다. bench/의
+# 서버들은 방이 없으므로 --rooms 0으로 돌린다.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,6 +30,9 @@ interval=1000
 repeat=3
 port=18765
 server=""
+rooms=10
+chats_per_room=10
+max_members=300
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -37,6 +45,9 @@ while [ $# -gt 0 ]; do
         --repeat) repeat="$2" ;;
         --port) port="$2" ;;
         --server) server="$2" ;;
+        --rooms) rooms="$2" ;;
+        --chats-per-room) chats_per_room="$2" ;;
+        --max-members) max_members="$2" ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift 2
@@ -49,6 +60,7 @@ done
 # accept가 "too many open files"로 실패한다. 두 프로세스 모두를 위해 한도를 올린다.
 ulimit -n 10240 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 echo "open file limit: $(ulimit -n)" >&2
+echo "rooms=$rooms chats_per_room=$chats_per_room max_members=$max_members" >&2
 
 work="$(mktemp -d)"
 server_pid=""
@@ -138,7 +150,8 @@ echo "|---|---|---|---|---|---|---|---|---|---|---|---|"
 max_sessions="$(echo "$sessions" | tr ' ' '\n' | awk '$1 + 0 > m { m = $1 + 0 } END { print m }')"
 
 for t in $threads; do
-    printf '{"listen_config":{"port":%s,"threads":%s,"backlog":128,"max_sessions":%s},"log_config":{"level":"warn"}}\n' "$port" "$t" "$max_sessions" > "$work/server.json"
+    printf '{"listen_config":{"port":%s,"threads":%s,"backlog":128,"max_sessions":%s},"room_config":{"max_members":%s},"log_config":{"level":"warn"}}\n' \
+        "$port" "$t" "$max_sessions" "$max_members" > "$work/server.json"
     if [ -n "$server" ]; then
         # word splitting is intended: the command may carry its own arguments (node <script>)
         # 단어 분리는 의도한 것이다: 명령이 자기 인자를 가질 수 있다(node <스크립트>)
@@ -176,6 +189,7 @@ for t in $threads; do
                         TIMEFORMAT='%R %U %S'
                         { time "$bin/DummyClient" --ip 127.0.0.1 --port "$port" --session "$per" \
                             --duration "$duration" --interval-ms "$interval" --first-index "$first" \
+                            --rooms "$rooms" --chats-per-room "$chats_per_room" \
                             > "$work/out.$c" 2> "$work/err.$c"; } 2> "$work/time.$c"
                         rc=$?
                         exit $rc

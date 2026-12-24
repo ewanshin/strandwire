@@ -34,6 +34,10 @@
   - Windows: CMake, 그리고 VS 솔루션 Debug와 Release.
   - Linux(WSL2): `ulimit -n 256`에서도.
   - macOS: 기본 한도(`kern.ipc.somaxconn` 128, `ulimit -n` 256)에서, 그리고 `smoke_test` 연속 20회.
+- 채팅방(2026-12-25, 새 메시지, 기존 바이트는 그대로): Windows와 Linux에서 검증했다. macOS는 아직이다.
+  - Windows: CMake와 VS 솔루션의 Debug와 Release, 경고 0개, 테스트 4개. CMake Debug와 VS Release에서 `smoke_test`
+    50번 연속. `NetworkClient`의 `/join`, `/leave`와 방 5개에 세션 100개를 둔 `DummyClient`.
+  - Linux(WSL2): `linux`와 `linux-release`, 테스트 4개. `smoke_test` 50번(Release)과 20번(Debug).
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.
@@ -134,9 +138,9 @@ spdlog 비동기 로거의 래퍼 `nslog::logger`.
 - `server_app` - 프로세스를 단계로: config -> logger -> connections -> assets -> listen -> serve. 역순 해체.
 - `server_config` - 설정: 명령줄의 정체성, JSON 파일의 환경, 검증, `describe()`.
 - `server` - acceptor, 워커 스레드, start/stop, `server_options`.
-- `shard` - 워커 스레드 하나의 `io_context`와 그 위의 세션들: 샤드 안 브로드캐스트, 쓰기 flush.
+- `shard` - 워커 스레드 하나의 `io_context`와 그 위의 세션들: 맡은 방, 여기 사는 방 멤버, 쓰기 flush.
 - `session` - 연결 하나: 수신 코루틴, 송신 큐와 쓰기, 터널 표, 타임아웃 워치독.
-- `session_manager` - 샤드들, 터널별 브로드캐스트, 세션 수, id 할당.
+- `session_manager` - 샤드들, 방 입장/퇴장/전송, 세션 수, id 할당.
 - `lobby_service` - LOBBY 터널의 메시지 핸들러.
 
 `smoke_test`가 같은 프로세스에서 서버를 돌릴 수 있도록 라이브러리로 두었다. 사용하는 쪽: `NetworkServer`와 `smoke_test`.
@@ -202,7 +206,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 | `--config <file>` | 없음(전부 기본값) | protobuf `JsonStringToMessage`로 파싱하는 JSON. 모르는 키는 오류 |
 
 환경 파일(스키마 `ProtoLib/lobby_config.proto`, 패키지 `config`). 루트 메시지 `lobby_config`는 관심사마다 섹션
-하나를 가지므로 JSON은 `{ "log_config": {...}, "listen_config": {...} }` 모양이다:
+하나를 가지므로 JSON은 `{ "log_config": {...}, "listen_config": {...}, "room_config": {...} }` 모양이다:
 
 | 키 | 기본값 | 유효 범위 |
 |---|---|---|
@@ -211,6 +215,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 | `listen_config.session_timeout_ms` | 5000 | >= 1 |
 | `listen_config.backlog` | 1024 | 1..65535. OS 한도보다 크면 서버는 시작을 거부한다(종료 코드 2) |
 | `listen_config.max_sessions` | 1000 | 1..1000000. `ulimit -n`에서 64를 뺀 값보다 크면 서버는 시작을 거부한다(종료 코드 2) |
+| `room_config.max_members` | 300 | 1..65535. 넘는 입장은 `ROOM_FULL`을 받는다 |
 | `log_config.level` | info | trace..fatal, off |
 | `log_config.dir` | 없음(파일 로그 꺼짐) | 폴더 |
 | `log_config.console` | true | `false`면 콘솔 싱크를 끈다(테스트, 서비스) |
@@ -231,7 +236,9 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 사용법: `NetworkClient <host> <port> <name>`.
 
 - 접속하면 anycast로 LOBBY 터널을 열고, 서버의 sid를 받고, 자동으로 로그인한다.
-- 입력 한 줄 = 채팅 메시지 하나. `quit`으로 끝낸다.
+- 입력 한 줄 = 지금 방으로 가는 채팅 메시지 하나. `/join <방>`으로 방에 들어가고 `/leave`로 나간다.
+  `quit`으로 끝낸다.
+- 입장과 퇴장 결과, 방의 멤버 알림은 로그 줄이다. 방 밖에서 채팅하면 `CHAT FAILED [NOT_IN_ROOM]`을 로그에 남긴다.
 - 3초마다 NOOP 하트비트를 보낸다.
 - `io_context`는 백그라운드 스레드에서 돈다. 메인 스레드는 stdin만 읽는다. 입력은 `asio::post`로 io 스레드에 넘겨
   소켓 접근을 단일 스레드로 유지한다.
@@ -243,14 +250,22 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 바꾼 뒤에는 이것으로 확인한다.
 
 - 단일 스레드 `io_context` 위의 세션 N개.
-- 세션마다: 터널 열기 → `UserName<n>`으로 로그인 → 0..interval-1 ms 임의 지연 → 매 주기 채팅. 하트비트도 보낸다.
+- 세션마다: 터널 열기 → `UserName<n>`으로 로그인 → 0..interval-1 ms 임의 지연 → 반복:
+  1. 1..`--rooms` 중 직전 방이 아닌 임의의 방에 들어간다. `ROOM_FULL`이면 한 주기 기다리고 다른 방을 고른다.
+  2. 주기마다 한 줄씩 `--chats-per-room`줄을 채팅한다.
+  3. 마지막 줄의 되돌림이 오도록 한 주기 기다린 뒤 나간다.
+- 하트비트도 보낸다.
 - 채팅 줄은 `#<seq>`로 끝난다. 세션이 자기 줄을 되돌려 받으면(자기 이름과 대기 중인 `<seq>`를 담은 `chat_noti`)
   그 왕복 시간이 지연 표본 하나다. 와이어는 바뀌지 않는다.
-- 옵션: `--ip --port --session --duration --interval-ms`(기본 1000) `--first-index`(기본 1001).
+- 옵션: `--ip --port --session --duration --interval-ms`(기본 1000) `--first-index`(기본 1001)
+  `--rooms`(기본 10) `--chats-per-room`(기본 10).
+- `--rooms 0`은 입장 없이 채팅한다. 방이 없는 `bench/`의 서버들을 위한 것이다. NetworkServer는 `NOT_IN_ROOM`으로
+  답한다. `--chats-per-room 0`은 첫 방에서 나가지 않는다.
 - `--first-index`는 `UserName<n>`의 첫 `<n>`이다. 한 서버에 프로세스 여러 개를 붙이면 범위가 겹치지 않아야 한다.
 - `--duration`(초) 0이면 영원히 돈다. 아니면 그 시간 뒤에 통계 한 줄을 출력하고 끝난다:
-  `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples`
-  (`key=value`, `tools/bench.sh`가 파싱한다).
+  `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples
+  rooms_joined room_full member_notis` (`key=value`, `tools/bench.sh`가 파싱한다).
+  - `room_full`은 `ROOM_FULL`을 받은 입장 수, `member_notis`는 받은 `room_member_noti` 수다.
   - `connected`는 끝날 때 아직 열린 세션 수다. `logged_in`보다 작으면 서버가 일부를 닫았다는 뜻이다.
   - `throughput_msg_per_s`는 연결과 로그인 구간을 포함한 전체 실행 시간 동안의 `chats_received`이다.
   - 지연 백분위수는 모든 표본에 대한 nearest-rank이며, 표본이 없으면 0이다.
@@ -270,7 +285,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 - sid 조립/분해/텍스트/파싱.
 - 공개된 FNV-1a 32비트 테스트 벡터 셋.
 - 골든 패킷 셋의 전체 바이트열: NOOP 하트비트, LOBBY anycast CONNECT, `chat.login_req`를 담은 DATA.
-- `docs/protocol.ko.md` 11절의 바이트 예시 10개와 8절의 msgid 값 5개(`test_documented_examples`).
+- `docs/protocol.ko.md` 11절의 바이트 예시 14개와 8절의 msgid 값 10개(`test_documented_examples`).
 - 디코드 거부: 짧은 터널 패킷, 터널 id ≥ 32, 헤더보다 짧은 것.
 - `read_frame`이 너무 큰 프레임을 거부하는 것.
 - 루프백 왕복.
@@ -300,15 +315,27 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 - 빈 이름 → `INVALID_NAME`.
 - 클라이언트 둘이 다른 id로 로그인.
 - 중복 로그인 → `ALREADY_LOGGED_IN`.
+- 방 밖의 채팅 → `chat_res{NOT_IN_ROOM}`.
+- 둘 다 방 1에 들어간다. 먼저 들어간 쪽이 두 번째에 대한 `room_member_noti`를 받는다.
 - 채팅 → 보낸 쪽은 `chat_res` 다음 `chat_noti`, 다른 클라이언트는 `chat_noti`.
-- UTF-8 한국어 채팅이 그대로 브로드캐스트된다.
-- CP949 바이트는 `INVALID_TEXT`로 거부되고 브로드캐스트되지 않는다.
+- UTF-8 한국어 채팅이 그대로 방에 닿는다.
+- CP949 바이트는 `INVALID_TEXT`로 거부되고 방에 보내지 않는다.
   여기서 protobuf가 찍는 `invalid UTF-8` 한 줄은 예상된 것이다.
 - NOOP/PING 하트비트 응답.
 - 모르는 msgid와 모르는 패킷 타입(`type_` 0x7F)은 연결을 유지한다.
 - DISCONNECT 뒤의 DATA → FAILED.
 - 깨진 프레임(sid를 담기에 너무 짧은 CONNECT) → 연결 종료.
 - 소켓을 닫으면 → 세션 수가 줄어든다.
+
+`test_rooms`: 4스레드, 상한 3, 클라이언트 다섯. 방 7과 8은 맡은 샤드가 다르다.
+
+- 로그인 전: `join_room_req`와 `leave_room_req` → `NOT_LOGGED_IN`.
+- `room_id` 0과 -5 → `INVALID_ROOM`. 방 밖의 퇴장과 채팅 → `NOT_IN_ROOM`. 두 번째 입장 → `ALREADY_IN_ROOM`.
+- 셋이 방 7에 인원 1, 2, 3으로 들어간다. 먼저 있던 멤버마다 `room_member_noti`를 받는다. 넷째 → `ROOM_FULL`.
+- 방 7의 채팅은 그 멤버 셋에게 닿고 방 8의 누구에게도 닿지 않는다. 반대도 같다.
+- `leave_room_req`: 다른 멤버들이 `room_member_noti{joined=false}`를 받는다. 그 뒤 채팅은 남은 멤버에게만 닿는다.
+- 끊긴 연결은 방에서 나가고 자리를 비운다. 비었다가 다시 들어간 방의 인원은 1이다.
+- LOBBY 터널의 DISCONNECT는 방에서 나간다.
 
 `test_close_during_write`: 회귀 테스트. 서버가 세션을 닫는 것과 아직 전송 중인 응답 사이의 경쟁을 100번
 일으킨다. "세션 생명주기"의 송신 큐 규칙 참고.
@@ -319,15 +346,15 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 수는 0이다. `start()` 뒤에 대기하던 연결이 accept되고 하트비트에 응답한다.
 
 `test_send_queue_overflow`: 읽기를 멈춘 클라이언트(수신 버퍼 4 KiB)는 OS의 소켓 버퍼에 따라 32 KiB 줄 40-90개 뒤에
-`send queue overflow`로 닫힌다. 보내는 쪽은 답을 받지 못한 줄을 최대 8개로 두며, 연결을 유지하고 모든 `chat_res`를 받는다.
+`send queue overflow`로 닫힌다. 보내는 쪽은 답을 받지 못한 줄을 최대 8개로 두며, 연결을 유지하고 모든 `chat_res`를 받는다. 둘 다 방 1에 있다.
 
-`test_broadcast_load`: 4스레드, 클라이언트 40개가 25줄씩 한꺼번에 보낸다. 모든 클라이언트가 `chat_noti` 1000개를
+`test_broadcast_load`: 4스레드, 방 1의 클라이언트 40개가 25줄씩 한꺼번에 보낸다. 모든 클라이언트가 `chat_noti` 1000개를
 모두 받고, 송신자마다 순서대로 받는다. "세션 생명주기"의 송신 큐 수정 둘을 찾았다: 큐가 찼을 때의 쓰기(없으면
 Linux Release 50번 중 24번 실패)와 바이트 한도(Windows Debug 50번 중 9번).
 
 `test_fuzz_frames`: 연결 150개가 각각 임의 프레임 1-12개(고정 시드)를 보내고 마지막에 하트비트를 보낸다. 대부분은
 프레임 경계가 맞고 정의된 type, 32 근처의 터널 id, 알려진 msgid를 갖는다. 가끔은 날것의 잡음이다. 각 연결은 응답을
-받거나 닫힌다. 그 뒤 정상 클라이언트가 로그인하고 채팅한다. 그동안 protobuf 로그를 끈다.
+받거나 닫힌다. 그 뒤 정상 클라이언트가 로그인하고, 방에 들어가 채팅한다. 그동안 protobuf 로그를 끈다.
 
 ### app_test
 
@@ -381,7 +408,8 @@ Linux Release 50번 중 24번 실패)와 바이트 한도(Windows Debug 50번 �
 - **msgid**: 패키지를 포함한 전체 이름의 `fnv1a32`, 예: `"chat.login_req"`. 기본 protoc를 쓰며 런타임이 알려 주는
   이름을 등록 시점에 해시하므로 손으로 관리하는 id 표가 없고, 이름을 바꾼 메시지는 바로 "unknown msgid"로 드러난다.
 - **흐름**: TCP 접속 → CONNECT(LOBBY, anycast `0.0.11.0`) → 서버의 CONNECT(`0.0.11.1`) →
-  `login_req`/`login_res` → `chat_req` → `chat_res` + `chat_noti`. 클라이언트는 3초마다 NOOPREQ를 보낸다.
+  `login_req`/`login_res` → `join_room_req`/`join_room_res` → `chat_req` → `chat_res` + 방에 `chat_noti`.
+  클라이언트는 3초마다 NOOPREQ를 보낸다.
   서버는 패킷이 5초간 없으면 연결을 끊는다.
 
 **모든 문자열은 UTF-8이다.** protobuf `string` 필드의 규칙이다.
@@ -419,11 +447,32 @@ DATA에 FAILED로 응답 등.
   세션에는 strand도 락도 없다.
 - 샤드의 세션 map은 그 스레드에서만 만진다. 세션 수와 id 카운터는 atomic이다.
   서버 코드에는 mutex가 없다. 다른 스레드에서 post하면 asio가 내부에서 락을 잡는다.
-- 브로드캐스트: 세션마다가 아니라 샤드마다 `asio::post` 하나. 그다음 샤드가 그 터널이 열린 자기 세션마다
-  `send()`를 부른다. 인코딩된 패킷 하나(`shared_buffer`)를 모든 수신자가 공유한다.
+- 방 전달: 세션마다가 아니라 멤버가 있는 샤드마다 `asio::post` 하나. 그다음 샤드가 그 터널이 열린 자기 멤버마다
+  `send()`를 부른다. 인코딩된 패킷 하나(`shared_buffer`)를 모든 수신자가 공유한다. 자세한 것은 "채팅방".
 - 다른 스레드에서 세션을 건드리는 것은 모두 같은 방식으로 그 샤드에 post해야 한다.
 - 대가: 작업 훔치기가 없다. 바쁜 샤드는 한가한 스레드에 세션을 넘길 수 없으므로, 느린 핸들러는 그 샤드의
   모든 세션을 늦춘다.
+
+### 채팅방 (`session_manager`, `shard`)
+
+프로토콜 쪽(메시지, 오류, 보장)은 `docs/protocol.ko.md` 8절에 있다.
+
+- 방마다 샤드 하나가 맡는다(`room_id % 샤드 수`). 멤버 목록과 샤드별 인원은 맡은 샤드만 가진다. 그래서 상한 검사,
+  입장, 퇴장, 방의 패킷이 한 곳에서 순서가 정해진다.
+- 샤드마다 `방 id → 여기 사는 멤버` 목록을 둔다. 그들에게는 그 샤드에서 그냥 호출로 전달한다.
+- 입장: 세션의 샤드가 세션을 `joining`으로 표시하고 맡은 샤드에 post한다. 맡은 샤드는 상한을 검사하고, 멤버를
+  넣고, 다른 멤버들에게 `room_member_noti`를 보낸다. 그다음 되돌려 post한다. 세션의 샤드가 세션을 자기 목록에 넣고
+  `join_room_res`를 보낸다. 맡은 샤드가 나중에 보내는 방 패킷은 그 답 뒤에 도착한다.
+- 채팅: 세션의 샤드가 인코딩된 `chat_noti`를 맡은 샤드에 post한다. 맡은 샤드는 자기 멤버에게 그냥 호출로 보내고,
+  멤버가 있는 다른 샤드마다 한 번 post한다.
+- 퇴장: 세션의 샤드가 먼저 자기 목록에서 세션을 뺀다. 그래서 이후의 방 패킷은 세션에 닿지 않는다. 그다음 맡은
+  샤드에 post한다. 맡은 샤드가 세션을 빼고 남은 멤버들에게 `room_member_noti`를 보낸다.
+- `close()`와 LOBBY 터널의 DISCONNECT도 같은 방식으로 나간다. 입장 중에 닫힌 세션은 맡은 샤드의 답이 돌아올 때
+  빠진다.
+- 한 줄의 비용: 맡은 샤드로 post 하나(보낸 쪽 샤드면 없음), 멤버가 있는 다른 샤드마다 post 하나, 멤버마다 큐 넣기
+  하나. 인코딩은 한 번.
+- 모든 샤드에 멤버가 있는 방은 한 줄마다 모든 샤드에 post한다. 방 인원을 수백 명 이하로
+  (`room_config.max_members`, 기본 300) 두어 그 비용을 묶는다.
 
 ### 세션 생명주기 (`ServerLib/session.cpp`)
 
@@ -439,7 +488,7 @@ DATA에 FAILED로 응답 등.
   수락. 표에 기록하고 실제 sid를 담은 CONNECT로 응답. 아니면 FAILED.
 - DATA: 터널이 닫혀 있으면 FAILED. 아니면 LOBBY 디스패처에 넘긴다.
   `unknown_msgid`/`not_initialized`는 로그만 남기고 무시. `too_short`/`parse_error`는 연결을 닫는다.
-- DISCONNECT: sid가 표의 값과 같을 때만 터널을 닫고 DISCONNECT로 응답.
+- DISCONNECT: sid가 표의 값과 같을 때만 터널을 닫고 DISCONNECT로 응답. LOBBY를 닫으면 방에서 나간다.
 - 하트비트: NOOPREQ → NOOPRES, PINGREQ → PINGRES.
 - 받은 모든 패킷이 마지막 수신 시각을 갱신한다.
 
@@ -471,15 +520,17 @@ DATA에 FAILED로 응답 등.
 - await 뒤에 pop하던 송신 코루틴은 빈 deque를 건드려 다섯 번에 한 번꼴로 크래시했다.
   회귀 테스트는 `smoke_test`의 `test_close_during_write`.
 - co_await나 비동기 완료를 사이에 두고 컨테이너 상태를 가정하지 않는다.
-- `shard::broadcast_local()`은 map을 도는 동안 세션을 닫을 수 있다(큐 넘침). 그래서 `shard::remove()`는 루프가
-  끝날 때까지 지우기를 미룬다.
+- `shard::room_broadcast_local()`은 방 목록을 도는 동안 멤버를 닫을 수 있다(큐 넘침). 그래서 `shard::remove()`와
+  `shard::room_local_remove()`는 루프가 끝날 때까지 지우기를 미룬다.
 
-`close()`는 멱등이다: 워치독 타이머와 재시도 타이머를 취소하고, 소켓을 닫고, 큐와 터널 표를 비우고, 샤드의 map에서 세션을 뺀다.
+`close()`는 멱등이다: 워치독 타이머와 재시도 타이머를 취소하고, 소켓을 닫고, 큐와 터널 표를 비우고, 방에서 나가고,
+샤드의 map에서 세션을 뺀다.
 map, 돌고 있던 코루틴, 진행 중인 쓰기가 참조를 놓으면 객체가 해제된다.
 
 ### 서버 시작/정지 (`ServerLib/server.cpp`)
 
-- `server(server_options)`. 옵션: `ip`, `port`, `threads`, `sid`, `session_timeout`.
+- `server(server_options)`. 옵션: `ip`, `port`, `threads`, `sid`, `session_timeout`, `backlog`, `max_sessions`,
+  `max_room_members`.
 - 생성자가 LOBBY 핸들러를 등록한다. msgid 충돌은 예외를 던진다.
 - `init_instance()`: open/bind/listen. 포트를 잡고 OS가 연결을 줄 세운다. accept는 하지 않는다.
   큐 길이는 `listen_config.backlog`이다. 큐보다 큰 연결 폭주는 reset된다.

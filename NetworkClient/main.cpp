@@ -1,8 +1,11 @@
+#include <charconv>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #include <asio.hpp>
@@ -72,7 +75,8 @@ int main(int argc, char* argv[])
     // from one thread.
     //
     // 모든 줄은 asio::post로 io 스레드에 넘긴다. 그래서 소켓은 항상 한 스레드에서만 건드린다.
-    std::cout << "type a message and press enter. 'quit' to exit." << std::endl;
+    std::cout << "type a message and press enter. '/join <room>' enters a room, '/leave' leaves it, 'quit' exits."
+              << std::endl;
     std::string line;
     while (console::read_line(line))
     { // UTF-8, also when typed into a CP949 console / CP949 콘솔에 입력해도 UTF-8이다
@@ -80,6 +84,36 @@ int main(int argc, char* argv[])
             break;
         if (line.empty())
             continue;
+        // /join <room> and /leave; any other line is chat
+        // /join <방>과 /leave. 그 밖의 줄은 채팅이다
+        const std::string_view join_cmd = "/join ";
+        if (line.compare(0, join_cmd.size(), join_cmd) == 0)
+        {
+            std::int32_t room_id = 0;
+            const char* first = line.data() + join_cmd.size();
+            const char* last = line.data() + line.size();
+            const auto [end, ec] = std::from_chars(first, last, room_id);
+            if (ec != std::errc{} || end != last)
+            {
+                std::cout << "usage: /join <room number>" << std::endl;
+                continue;
+            }
+            asio::post(io,
+                       [session, room_id]
+                       {
+                           session->join_room(room_id);
+                       });
+            continue;
+        }
+        if (line == "/leave")
+        {
+            asio::post(io,
+                       [session]
+                       {
+                           session->leave_room();
+                       });
+            continue;
+        }
         asio::post(io,
                    [session, line]
                    {

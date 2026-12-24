@@ -8,7 +8,8 @@ Results are in `docs/benchmark.md`.
 
 ## Common behaviour
 
-Each server speaks only what `DummyClient` needs. The wire is `docs/protocol.md`.
+Each server speaks only what `DummyClient --rooms 0` needs: one room that every session is in, no room messages.
+The wire is `docs/protocol.md`.
 
 | Received | Reply |
 |---|---|
@@ -57,9 +58,11 @@ Toolchains: Go, Rust (`cargo`) and Node.js on PATH. Go and Rust fetch their pack
 `tools/bench.sh --server <command>` runs a comparison server instead of `NetworkServer`:
 
 ```
-tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --server build/linux-release/bench/go_chat
-tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --server "node bench/node/server.js"
+tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server build/linux-release/bench/go_chat
+tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server "node bench/node/server.js"
 ```
 
 - Same machine, same client, same loads as the `NetworkServer` tables.
+- `NetworkServer` gets the same load with one room of everyone:
+  `--rooms 1 --chats-per-room 0 --max-members 1000`.
 - Compare at the same thread count. Node runs one thread only.

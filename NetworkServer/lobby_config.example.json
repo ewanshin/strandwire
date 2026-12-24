@@ -10,5 +10,8 @@
     "session_timeout_ms": 5000,
     "backlog": 1024,
     "max_sessions": 1000
+  },
+  "room_config": {
+    "max_members": 300
   }
 }

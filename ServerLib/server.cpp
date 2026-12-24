@@ -32,7 +32,7 @@ server::server(server_options options)
       accept_retry_(manager_.shard_at(0).io()),
       acceptor_(manager_.shard_at(0).io()),
       signals_(manager_.shard_at(0).io(), SIGINT, SIGTERM),
-      ctx_{options.sid, options.session_timeout, {}}
+      ctx_{options.sid, options.session_timeout, std::max(1u, options.max_room_members), {}}
 {
     options_.threads = std::max(1u, options_.threads);
     // throws std::logic_error on a msgid collision

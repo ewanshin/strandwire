@@ -8,7 +8,8 @@
 
 ## 공통 동작
 
-각 서버는 `DummyClient`에 필요한 것만 말한다. 와이어는 `docs/protocol.ko.md`다.
+각 서버는 `DummyClient --rooms 0`에 필요한 것만 말한다: 모든 세션이 들어 있는 방 하나, 방 메시지 없음.
+와이어는 `docs/protocol.ko.md`다.
 
 | 받은 것 | 답 |
 |---|---|
@@ -56,9 +57,11 @@ protobuf 라이브러리, 생성된 `chat.pb`를 쓴다.
 `tools/bench.sh --server <명령>`은 `NetworkServer` 대신 비교 서버를 띄운다:
 
 ```
-tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --server build/linux-release/bench/go_chat
-tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --server "node bench/node/server.js"
+tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server build/linux-release/bench/go_chat
+tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server "node bench/node/server.js"
 ```
 
 - 같은 기계, 같은 클라이언트, `NetworkServer` 표와 같은 부하.
+- `NetworkServer`는 모두가 든 방 하나로 같은 부하를 받는다:
+  `--rooms 1 --chats-per-room 0 --max-members 1000`.
 - 같은 스레드 수끼리 비교한다. Node는 스레드 하나로만 돈다.

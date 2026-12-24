@@ -14,11 +14,11 @@
 
 // Interactive chat client. All methods after start() must run on the io_context thread.
 // Flow: TCP connect -> CONNECT(LOBBY, anycast) -> server's CONNECT with its sid -> login_req
-//       -> login_res -> chat. A NOOP heartbeat goes out every lpn::HEARTBEAT_INTERVAL.
+//       -> login_res -> join_room_req -> chat. A NOOP heartbeat goes out every lpn::HEARTBEAT_INTERVAL.
 //
 // 대화형 채팅 클라이언트. start() 이후의 모든 메서드는 io_context 스레드에서 실행해야 한다.
 // 흐름: TCP 연결 -> CONNECT(LOBBY, anycast) -> 서버의 sid를 담은 CONNECT -> login_req
-//       -> login_res -> 채팅. NOOP 하트비트는 lpn::HEARTBEAT_INTERVAL마다 나간다.
+//       -> login_res -> join_room_req -> 채팅. NOOP 하트비트는 lpn::HEARTBEAT_INTERVAL마다 나간다.
 class client_session : public std::enable_shared_from_this<client_session>
 {
 public:
@@ -26,6 +26,8 @@ public:
 
     void start(std::string host, std::uint16_t port);
     void send_chat(std::string_view text);
+    void join_room(std::int32_t room_id);
+    void leave_room();
     void close();
 
 private:
@@ -39,6 +41,9 @@ private:
     void on_login_res(const chat::login_res& res);
     void on_chat_res(const chat::chat_res& res);
     void on_chat_noti(const chat::chat_noti& noti);
+    void on_join_room_res(const chat::join_room_res& res);
+    void on_leave_room_res(const chat::leave_room_res& res);
+    void on_room_member_noti(const chat::room_member_noti& noti);
 
     asio::io_context& io_;
     asio::ip::tcp::socket socket_;

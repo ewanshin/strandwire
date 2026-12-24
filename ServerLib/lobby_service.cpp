@@ -1,6 +1,7 @@
 #include "ServerLib/lobby_service.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include "ServerLib/server_log.h"
@@ -19,13 +20,30 @@ namespace
 constexpr std::size_t MAX_NAME_BYTES = 64;
 constexpr auto LOBBY = static_cast<std::uint8_t>(lpn::tunnel::lobby);
 
-// Handlers run on the session's strand, so they may read and write the session freely. They must
-// not touch other sessions directly; the only cross-session path is session_manager::broadcast.
-// Each request always gets exactly one reply on the same tunnel, success or not.
+// Handlers run on the session's shard thread, so they may read and write the session freely. They
+// must not touch other sessions directly; the only cross-session paths are the room calls of
+// session_manager. Each request always gets exactly one reply on the same tunnel, success or not.
 //
-// 핸들러는 세션의 strand에서 실행되므로 세션을 자유롭게 읽고 쓸 수 있다. 다른 세션을 직접 건드리면
-// 안 된다. 세션 간 경로는 session_manager::broadcast뿐이다.
+// 핸들러는 세션의 샤드 스레드에서 실행되므로 세션을 자유롭게 읽고 쓸 수 있다. 다른 세션을 직접
+// 건드리면 안 된다. 세션 간 경로는 session_manager의 방 호출뿐이다.
 // 모든 요청은 성공이든 아니든 같은 터널로 정확히 하나의 응답을 받는다.
+
+// One encoded LOBBY packet shared by every recipient. All sessions are bound to the same server sid.
+// 모든 수신자가 공유하는 인코딩된 LOBBY 패킷 하나. 모든 세션이 같은 서버 sid에 바인딩되어 있다.
+lpn::shared_buffer encode_shared(session& s, const google::protobuf::Message& msg)
+{
+    return lpn::make_shared_buffer(
+        lpn::make_tunnel(LOBBY, lpn::packet_type::data, s.tunnel_sid(LOBBY), lpn::encode_message(msg)));
+}
+
+lpn::shared_buffer member_noti(session& s, bool joined)
+{
+    chat::room_member_noti noti;
+    noti.set_player_id(s.player_id());
+    noti.set_name(s.name());
+    noti.set_joined(joined);
+    return encode_shared(s, noti);
+}
 
 // login_req: claim a player id for this connection. The name is the only input and is checked
 // here because protobuf lets non-UTF-8 strings through in proto2.
@@ -54,12 +72,12 @@ void on_login_req(session& s, const chat::login_req& req)
     s.send_message(lpn::tunnel::lobby, res);
 }
 
-// chat_req: reply chat_res to the sender, then broadcast a chat_noti (sender included) to every
-// session that has the LOBBY tunnel open. The sender's name comes from the session, never from
-// the request, so it cannot be spoofed.
+// chat_req: reply chat_res to the sender, then send a chat_noti to every member of the sender's room,
+// the sender included. The sender's name comes from the session, never from the request, so it
+// cannot be spoofed.
 //
-// chat_req: 보낸 쪽에 chat_res를 답하고, LOBBY 터널이 열린 모든 세션에 (보낸 쪽 포함) chat_noti를
-// 브로드캐스트한다. 보낸 쪽 이름은 요청이 아니라 세션에서 가져오므로 위조할 수 없다.
+// chat_req: 보낸 쪽에 chat_res를 답하고, 보낸 쪽 방의 모든 멤버에게 (보낸 쪽 포함) chat_noti를
+// 보낸다. 보낸 쪽 이름은 요청이 아니라 세션에서 가져오므로 위조할 수 없다.
 void on_chat_req(session& s, const chat::chat_req& req)
 {
     chat::chat_res res;
@@ -69,11 +87,17 @@ void on_chat_req(session& s, const chat::chat_req& req)
         s.send_message(lpn::tunnel::lobby, res);
         return;
     }
-    // Never broadcast bytes that are not UTF-8: every receiver's protobuf would complain, and
-    // non-C++ clients could fail to decode the string at all.
+    if (s.room() != session::room_status::joined)
+    {
+        res.set_error_code_(nserror::NOT_IN_ROOM);
+        s.send_message(lpn::tunnel::lobby, res);
+        return;
+    }
+    // Never send bytes that are not UTF-8: every receiver's protobuf would complain, and non-C++
+    // clients could fail to decode the string at all.
     //
-    // UTF-8이 아닌 바이트는 절대 브로드캐스트하지 않는다. 모든 수신자의 protobuf가 불평하고,
-    // C++가 아닌 클라이언트는 문자열을 아예 디코딩하지 못할 수 있다.
+    // UTF-8이 아닌 바이트는 절대 보내지 않는다. 모든 수신자의 protobuf가 불평하고, C++가 아닌
+    // 클라이언트는 문자열을 아예 디코딩하지 못할 수 있다.
     if (!utf8::is_valid(req.text()))
     {
         res.set_error_code_(nserror::INVALID_TEXT);
@@ -87,11 +111,70 @@ void on_chat_req(session& s, const chat::chat_req& req)
     noti.set_player_id(s.player_id());
     noti.set_name(s.name());
     noti.set_text(req.text());
-    // One encoded packet shared by every recipient. All sessions are bound to the same server sid.
-    // 모든 수신자가 공유하는 인코딩된 패킷 하나. 모든 세션이 같은 서버 sid에 바인딩되어 있다.
-    const lpn::frame f =
-        lpn::make_tunnel(LOBBY, lpn::packet_type::data, s.tunnel_sid(LOBBY), lpn::encode_message(noti));
-    s.manager().broadcast(LOBBY, lpn::make_shared_buffer(f));
+    s.manager().room_send(s, encode_shared(s, noti));
+}
+
+// The owner's answer to join_room_req, back on the session's shard.
+// join_room_req에 대한 맡은 샤드의 답. 세션의 샤드로 돌아와서 실행된다.
+void on_join_done(session& s, std::int32_t room_id, std::size_t member_count)
+{
+    chat::join_room_res res;
+    if (member_count == 0)
+    {
+        res.set_error_code_(nserror::ROOM_FULL);
+    }
+    else
+    {
+        res.set_error_code_(nserror::SUCCESS);
+        res.set_room_id(room_id);
+        res.set_member_count(static_cast<std::int32_t>(member_count));
+        server_log.debug("[session ", s.id(), "] joined room ", room_id, " (", member_count, " members)");
+    }
+    s.send_message(lpn::tunnel::lobby, res);
+}
+
+// join_room_req: the answer comes later, from on_join_done(), once the room's owner has counted the
+// session in or found the room full.
+//
+// join_room_req: 답은 나중에 on_join_done()에서 온다. 방을 맡은 샤드가 세션을 넣었거나 방이 가득
+// 찼다고 확인한 뒤다.
+void on_join_room_req(session& s, const chat::join_room_req& req)
+{
+    chat::join_room_res res;
+    if (!s.logged_in())
+        res.set_error_code_(nserror::NOT_LOGGED_IN);
+    else if (req.room_id() < 1)
+        res.set_error_code_(nserror::INVALID_ROOM);
+    else if (s.room() != session::room_status::none)
+        res.set_error_code_(nserror::ALREADY_IN_ROOM);
+    else
+    {
+        s.manager().join_room(s.shared_from_this(), req.room_id(), member_noti(s, true), member_noti(s, false),
+                              &on_join_done);
+        return;
+    }
+    s.send_message(lpn::tunnel::lobby, res);
+}
+
+// leave_room_req: the session is out of the room before leave_room_res is queued, so no chat_noti
+// from the room follows the reply.
+//
+// leave_room_req: leave_room_res를 큐에 넣기 전에 세션은 방에서 빠진다. 그래서 응답 뒤에 그 방의
+// chat_noti가 오지 않는다.
+void on_leave_room_req(session& s, const chat::leave_room_req&)
+{
+    chat::leave_room_res res;
+    if (!s.logged_in())
+        res.set_error_code_(nserror::NOT_LOGGED_IN);
+    else if (s.room() != session::room_status::joined)
+        res.set_error_code_(nserror::NOT_IN_ROOM);
+    else
+    {
+        server_log.debug("[session ", s.id(), "] left room ", s.room_id());
+        s.manager().leave_room(s);
+        res.set_error_code_(nserror::SUCCESS);
+    }
+    s.send_message(lpn::tunnel::lobby, res);
 }
 
 } // namespace
@@ -105,4 +188,6 @@ void register_lobby_handlers(lpn::message_dispatcher<session>& dispatcher)
 {
     dispatcher.regist(&on_login_req);
     dispatcher.regist(&on_chat_req);
+    dispatcher.regist(&on_join_room_req);
+    dispatcher.regist(&on_leave_room_req);
 }

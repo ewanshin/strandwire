@@ -45,15 +45,42 @@ public:
         return live_.load(std::memory_order_relaxed);
     }
 
-    // Any thread. Queues buf on every live session that has tunnel_id open: one post per shard,
-    // not one per session. buf is a fully encoded packet.
-    //
-    // 어느 스레드에서든. tunnel_id가 열린 모든 살아 있는 세션의 큐에 buf를 넣는다. 세션마다가 아니라
-    // 샤드마다 post 하나다. buf는 완전히 인코딩된 패킷이다.
-    void broadcast(std::uint8_t tunnel_id, lpn::shared_buffer buf);
     // Any thread. Closes every live session on its own shard.
     // 어느 스레드에서든. 살아 있는 모든 세션을 각자의 샤드에서 닫는다.
     void close_all();
+
+    // Chat rooms. Each room is owned by one shard, which alone keeps its member list; joins, leaves and the
+    // room's packets pass through it in one order. Delivery is one post per shard that has members, then
+    // the shard's local member list. Every call below runs on the shard of the session it names.
+    //
+    // 채팅방. 방마다 샤드 하나가 맡고, 그 샤드만 멤버 목록을 가진다. 입장, 퇴장, 방의 패킷이 한 순서로
+    // 그 샤드를 거친다. 전달은 멤버가 있는 샤드마다 post 하나, 그다음 그 샤드의 멤버 목록이다. 아래 호출은
+    // 모두 그것이 가리키는 세션의 샤드에서 실행한다.
+    shard& room_owner(std::int32_t room_id) noexcept
+    {
+        return *shards_[static_cast<std::uint32_t>(room_id) % shards_.size()];
+    }
+    // Called with the member count after the join, or 0 when the room was full. Runs on s's shard, only if s
+    // is still open.
+    //
+    // 입장 뒤 인원, 방이 가득 찼으면 0과 함께 불린다. s의 샤드에서, s가 아직 열려 있을 때만 실행된다.
+    using room_join_done = void (*)(session& s, std::int32_t room_id, std::size_t member_count);
+    // s must be in no room. joined_noti goes to the other members on success; left_noti is kept for the
+    // leave, and sent at once if s closed before the answer came back.
+    //
+    // s는 어느 방에도 없어야 한다. 성공하면 joined_noti가 다른 멤버들에게 간다. left_noti는 퇴장 때를 위해
+    // 보관하고, 답이 오기 전에 s가 닫혔으면 바로 보낸다.
+    void join_room(const std::shared_ptr<session>& s, std::int32_t room_id, lpn::shared_buffer joined_noti,
+                   lpn::shared_buffer left_noti, room_join_done done);
+    // s leaves its room now: no later room packet reaches it. The owner then drops it and sends the
+    // left_noti given to join_room to the others. Also called by session::close().
+    //
+    // s는 지금 방에서 나간다. 이후 방 패킷은 s에 닿지 않는다. 그다음 맡은 샤드가 s를 빼고 join_room에 준
+    // left_noti를 다른 멤버들에게 보낸다. session::close()도 부른다.
+    void leave_room(session& s);
+    // buf to every member of s's room, s included; dropped if the owner does not count s as a member.
+    // s의 방의 모든 멤버에게(s 포함) buf를 보낸다. 맡은 샤드가 s를 멤버로 세지 않으면 버린다.
+    void room_send(session& s, lpn::shared_buffer buf);
 
     // Id counters. Session ids number every connection; player ids are issued at login only.
     // Atomics because sessions call these from their shards, i.e. from any worker thread.
@@ -70,6 +97,10 @@ public:
     }
 
 private:
+    // On the owner's thread: buf to the room's members on every shard, except session `except` (0 = none).
+    // 맡은 샤드의 스레드에서: 모든 샤드의 방 멤버에게 buf를 보낸다. 세션 `except`는 뺀다 (0 = 없음).
+    void room_fan_out(shard& owner, std::int32_t room_id, const lpn::shared_buffer& buf, std::uint32_t except);
+
     // declared before shards_, which keep a reference to it
     // shards_가 참조를 쥐므로 그보다 먼저 선언한다
     std::atomic<std::size_t> live_{0};

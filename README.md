@@ -19,8 +19,9 @@ Design highlights
 **Concurrency**
 
 - One shard per worker thread: its own `io_context` and its own sessions. Session code needs no strand and no lock.
-- A broadcast is one post per shard. Each shard queues the packet on its sessions and writes them in one flush.
-  All recipients share one encoded buffer.
+- Chat rooms of up to 300. Each room is owned by one shard, which orders its joins, leaves and lines.
+- A room's line is one post per shard that has members. Each shard queues the packet on its members and writes them
+  in one flush. All recipients share one encoded buffer.
 - A session whose send queue would exceed 1 MiB (or 4096 frames) is closed, so a slow reader cannot grow server
   memory without limit.
 - Closing a session while a write was in flight crashed about one run in five. The fix has a regression test that
@@ -58,6 +59,8 @@ Performance
 
 ![Delivered vs offered load at 1000 sessions](docs/benchmark-1000-sessions.svg)
 
+- Measured with one global chat, before rooms existed. One room of 1000 gives the same numbers now, and 10 rooms
+  of about 100 carry 1M at p50 1.2 ms ([chat rooms](docs/benchmark.md#results-linux-chat-rooms)).
 - Up to 6M the server keeps every session. At 8M send queues overflow and it closes sessions.
 - Above 4M, 8 client processes run out of CPU, so the load is split over 16.
 - Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
@@ -123,7 +126,7 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 ```
 
 The server's command line names the instance (`--ip`, `--sid`) and its environment file (`--config`); the file
-holds port, threads, timeout and log settings. See `NetworkServer/lobby_config.example.json`. Without a file it
+holds port, threads, timeout, room size and log settings. See `NetworkServer/lobby_config.example.json`. Without a file it
 listens on port 10000. The clients accept `--log-level <level>` and `--log-dir <folder>` (no file log by default).
 
 Status and limitations
@@ -132,7 +135,8 @@ Status and limitations
 This is a personal project. It is not ready for production use.
 
 - No authentication and no encryption. A login is only a name.
-- One process acts as both gateway and lobby. There are no rooms: all logged-in sessions share one chat.
+- One process acts as both gateway and lobby.
+- A room is only a member set: no member list, owner, password or history. A session is in one room at a time.
 - On Windows a second server on the same port starts without an error.
 Planned: a Godot client, and a separate gateway process.
 

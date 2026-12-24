@@ -36,6 +36,7 @@ struct server_context
     // drop a connection after this long without any packet
     // 이 시간 동안 패킷이 하나도 없으면 연결을 끊는다
     std::chrono::milliseconds session_timeout;
+    std::size_t max_room_members;           // a join above it gets ROOM_FULL / 넘는 입장은 ROOM_FULL을 받는다
     lpn::message_dispatcher<session> lobby; // handlers for the LOBBY tunnel / LOBBY 터널의 핸들러
 };
 
@@ -146,6 +147,34 @@ public:
     {
         return manager_;
     }
+    const server_context& context() const noexcept
+    {
+        return ctx_;
+    }
+
+    // Chat room. Changed only by session_manager (join_room, leave_room); a closing session leaves its room.
+    // 채팅방. session_manager(join_room, leave_room)만 바꾼다. 닫히는 세션은 방에서 나간다.
+    enum class room_status
+    {
+        none,
+        joining, // join_room_req sent to the owner, no answer yet / 맡은 샤드에 입장을 보냈고 아직 답이 없다
+        joined,
+    };
+    room_status room() const noexcept
+    {
+        return room_status_;
+    }
+    std::int32_t room_id() const noexcept
+    {
+        return room_id_;
+    }
+    // what the other members get when this session leaves
+    // 이 세션이 나갈 때 다른 멤버들이 받는 것
+    const lpn::shared_buffer& room_left_noti() const noexcept
+    {
+        return room_left_noti_;
+    }
+    void set_room(room_status status, std::int32_t room_id, lpn::shared_buffer left_noti);
 
 private:
     // receive loop: read_frame -> on_frame until closed
@@ -194,6 +223,9 @@ private:
     // player name from login_req, UTF-8
     // login_req에서 받은 플레이어 이름, UTF-8
     std::string name_;
+    room_status room_status_ = room_status::none;
+    std::int32_t room_id_ = 0;
+    lpn::shared_buffer room_left_noti_;
     // cleared by close(); every loop checks it
     // close()가 지운다. 모든 루프가 이 값을 확인한다
     bool open_ = true;

@@ -56,9 +56,16 @@ message listen_config {
   optional uint32 max_sessions = 5;
 }
 
+message room_config {
+  // most members in one chat room, 1..65535 (default 300). A join above it gets ROOM_FULL.
+  // 채팅방 하나의 최대 인원, 1..65535 (기본 300). 넘는 입장은 ROOM_FULL을 받는다.
+  optional uint32 max_members = 1;
+}
+
 // The file.
 // 파일 전체다.
 message lobby_config {
   optional log_config log_config = 1;
   optional listen_config listen_config = 2;
+  optional room_config room_config = 3;
 }

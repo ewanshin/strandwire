@@ -1,5 +1,6 @@
 #include "ServerLib/server_config.h"
 
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <string_view>
@@ -18,7 +19,8 @@ const char* const SERVER_USAGE = "usage: NetworkServer [--ip <address>] [--sid d
                                  "  --sid     this server's identity, domain.idc.type.id (default 0.0.11.1)\n"
                                  "  --config  environment file with the sections log_config {level, dir, console} and\n"
                                  "            listen_config {port, threads, session_timeout_ms, backlog, "
-                                 "max_sessions}; absent keys keep the defaults\n"
+                                 "max_sessions} and\n"
+                                 "            room_config {max_members}; absent keys keep the defaults\n"
                                  "            (see NetworkServer/lobby_config.example.json)\n";
 
 // Only three options, all "--name value". Anything else is a typo, not a request for a default.
@@ -167,6 +169,17 @@ server_config load_config(const command_line& cli, const config::lobby_config& f
         }
     }
 
+    // --- file, section room_config ----------------------------------------------------------
+    // --- 파일, room_config 섹션 --------------------------------------------------------------
+    if (file.has_room_config() && file.room_config().has_max_members())
+    {
+        const std::uint32_t m = file.room_config().max_members();
+        if (m < 1 || m > 65535)
+            problems.push_back("room_config.max_members: must be 1..65535, got " + std::to_string(m));
+        else
+            c.server.max_room_members = m;
+    }
+
     // --- file, section log_config -----------------------------------------------------------
     // --- 파일, log_config 섹션 ---------------------------------------------------------------
     if (file.has_log_config())
@@ -213,6 +226,7 @@ std::string describe(const server_config& c)
                        " timeout=" + std::to_string(c.server.session_timeout.count()) +
                        "ms backlog=" + std::to_string(c.server.backlog) +
                        " max_sessions=" + std::to_string(c.server.max_sessions) +
+                       " max_room_members=" + std::to_string(c.server.max_room_members) +
                        " log=" + std::string(nslog::to_string(c.log.log_level));
     if (!c.log.folder_name.empty())
         text += " log_dir=" + c.log.folder_name;

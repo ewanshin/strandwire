@@ -32,22 +32,43 @@ std::chrono::milliseconds random_delay(std::chrono::milliseconds interval)
     return std::chrono::milliseconds(dist(rng));
 }
 
+// 1..rooms, not `previous` when there is a choice
+// 1..rooms. 고를 수 있으면 `previous`는 뺀다
+int random_room(int rooms, int previous)
+{
+    thread_local std::mt19937 rng{std::random_device{}()};
+    std::uniform_int_distribution<int> dist(1, rooms);
+    for (;;)
+    {
+        const int room = dist(rng);
+        if (rooms == 1 || room != previous)
+            return room;
+    }
+}
+
 } // namespace
 
 // index becomes the player name "UserName<index>"; main() numbers sessions from --first-index (1001).
 // index는 플레이어 이름 "UserName<index>"가 된다. main()은 세션에 --first-index(1001)부터 번호를 매긴다.
-dummy_session::dummy_session(asio::io_context& io, int index, std::chrono::milliseconds interval)
+dummy_session::dummy_session(asio::io_context& io, int index, std::chrono::milliseconds interval, int rooms,
+                             int chats_per_room)
     : io_(io),
       socket_(io),
       chat_timer_(io),
       heartbeat_timer_(io),
+      reply_timer_(io),
       index_(index),
       interval_(interval),
+      rooms_(rooms),
+      chats_per_room_(chats_per_room),
       name_("UserName" + std::to_string(index))
 {
     lobby_.regist(&dummy_session::on_login_res);
     lobby_.regist(&dummy_session::on_chat_res);
     lobby_.regist(&dummy_session::on_chat_noti);
+    lobby_.regist(&dummy_session::on_join_room_res);
+    lobby_.regist(&dummy_session::on_leave_room_res);
+    lobby_.regist(&dummy_session::on_room_member_noti);
 }
 
 void dummy_session::start(asio::ip::tcp::endpoint target)
@@ -100,35 +121,91 @@ asio::awaitable<void> dummy_session::run(asio::ip::tcp::endpoint target)
     close();
 }
 
-// The load itself: one chat_req per interval per session, started after login succeeds. With N
-// sessions the server broadcasts N*N chat_noti per interval (see chats_received in the statistics).
+// The load itself, started after login succeeds: one chat_req per interval per session, inside a
+// room. With N sessions spread over K rooms the server sends about N*N/K chat_noti per interval (see
+// chats_received in the statistics). The leave waits one interval after the last line, so that line's
+// echo comes back before the session is out of the room.
 //
-// 부하 그 자체: 로그인 성공 후 세션마다 매 주기 chat_req 하나. 세션이 N개이면 서버는 매 주기
-// N*N개의 chat_noti를 브로드캐스트한다 (통계의 chats_received 참고).
-asio::awaitable<void> dummy_session::chat_loop()
+// 부하 그 자체. 로그인 성공 후 시작한다: 방 안에서 세션마다 매 주기 chat_req 하나. 세션 N개가 방 K개에
+// 흩어지면 서버는 매 주기 약 N*N/K개의 chat_noti를 보낸다 (통계의 chats_received 참고). 퇴장은 마지막
+// 줄 뒤 한 주기를 기다린다. 그래야 그 줄의 되돌림이 방에서 빠지기 전에 돌아온다.
+asio::awaitable<void> dummy_session::room_loop()
 {
     try
     {
         chat_timer_.expires_after(random_delay(interval_));
         co_await chat_timer_.async_wait(asio::use_awaitable);
+        int room = 0;
         while (socket_.is_open())
         {
-            chat::chat_req req;
-            const std::uint32_t seq = next_seq_++;
-            req.set_text("TEST CHAT: HELLO~~ This is Player " + std::to_string(index_) + " #" + std::to_string(seq));
-            // Record the time just before the write: the sample covers the synchronous send too.
-            // 쓰기 직전에 시각을 기록한다: 동기 송신 시간도 표본에 포함된다.
-            pending_[seq] = std::chrono::steady_clock::now();
-            send_message(req);
-            chat_timer_.expires_after(interval_);
-            co_await chat_timer_.async_wait(asio::use_awaitable);
+            // rooms 0: no join, for the servers under bench/ that have no rooms
+            // rooms 0: 입장하지 않는다. 방이 없는 bench/의 서버들을 위한 것이다
+            if (rooms_ > 0)
+            {
+                room = random_room(rooms_, room);
+                chat::join_room_req join;
+                join.set_room_id(room);
+                if (!co_await request(join))
+                    break;
+            }
+            else
+            {
+                reply_error_ = nserror::SUCCESS;
+            }
+            if (reply_error_ == nserror::SUCCESS)
+            {
+                if (rooms_ > 0)
+                    ++rooms_joined_;
+                for (int line = 0; rooms_ == 0 || chats_per_room_ == 0 || line < chats_per_room_; ++line)
+                {
+                    chat::chat_req req;
+                    const std::uint32_t seq = next_seq_++;
+                    req.set_text("TEST CHAT: HELLO~~ This is Player " + std::to_string(index_) + " #" +
+                                 std::to_string(seq));
+                    // Record the time just before the write: the sample covers the synchronous send too.
+                    // 쓰기 직전에 시각을 기록한다: 동기 송신 시간도 표본에 포함된다.
+                    pending_[seq] = std::chrono::steady_clock::now();
+                    send_message(req);
+                    chat_timer_.expires_after(interval_);
+                    co_await chat_timer_.async_wait(asio::use_awaitable);
+                }
+                if (!co_await request(chat::leave_room_req()))
+                    break;
+                // lines still unanswered will not be echoed any more
+                // 아직 답이 없는 줄은 더 이상 되돌아오지 않는다
+                pending_.clear();
+            }
+            else
+            {
+                if (reply_error_ == nserror::ROOM_FULL)
+                    ++room_full_;
+                else
+                    client_log.warn("[", name_, "] join room ", room, " failed: ", reply_error_);
+                chat_timer_.expires_after(interval_);
+                co_await chat_timer_.async_wait(asio::use_awaitable);
+            }
         }
     }
     catch (const std::system_error&)
     {
-        // timer cancelled or socket closed: stop chatting
-        // 타이머가 취소되었거나 소켓이 닫혔다: 채팅을 멈춘다
+        // timer cancelled by close(), or a write failed: stop chatting
+        // close()가 타이머를 취소했거나 쓰기가 실패했다: 채팅을 멈춘다
+        close();
     }
+}
+
+// One request in flight at a time, so the reply handler knows whom to wake. The reply cannot arrive
+// before the wait starts: both run on this one thread and nothing suspends between them.
+//
+// 한 번에 요청 하나만 진행하므로 응답 핸들러는 누구를 깨울지 안다. 응답은 기다림이 시작되기 전에 올 수
+// 없다: 둘 다 이 스레드 하나에서 돌고 그 사이에 멈추는 곳이 없다.
+asio::awaitable<bool> dummy_session::request(const google::protobuf::Message& m)
+{
+    send_message(m);
+    reply_timer_.expires_at(asio::steady_timer::time_point::max());
+    std::error_code ec;
+    co_await reply_timer_.async_wait(asio::redirect_error(asio::use_awaitable, ec));
+    co_return socket_.is_open();
 }
 
 asio::awaitable<void> dummy_session::heartbeat_loop()
@@ -151,10 +228,10 @@ asio::awaitable<void> dummy_session::heartbeat_loop()
 }
 
 // Synchronous write on the single io thread. A write error throws std::system_error, which the
-// calling coroutine (run or chat_loop) turns into a close.
+// calling coroutine (run or room_loop) turns into a close.
 //
 // 단일 io 스레드에서의 동기 쓰기. 쓰기 오류는 std::system_error를 던지고, 호출한 코루틴(run 또는
-// chat_loop)이 이를 close로 바꾼다.
+// room_loop)이 이를 close로 바꾼다.
 void dummy_session::send_message(const google::protobuf::Message& m)
 {
     lpn::write_frame(socket_, lpn::make_tunnel(LOBBY, lpn::packet_type::data, lobby_sid_, lpn::encode_message(m)));
@@ -209,7 +286,7 @@ void dummy_session::on_login_res(const chat::login_res& res)
         io_,
         [self = shared_from_this()]
         {
-            return self->chat_loop();
+            return self->room_loop();
         },
         asio::detached);
 }
@@ -220,11 +297,11 @@ void dummy_session::on_chat_res(const chat::chat_res& res)
         client_log.warn("[", name_, "] chat failed: ", res.error_code_());
 }
 
-// Every broadcast that reaches this session, including its own lines. Summed by main() into the
+// Every chat line that reaches this session, including its own lines. Summed by main() into the
 // chats_received statistic, which is the throughput number of the load test. A line carrying this
 // session's own name and a pending "#<seq>" is the echo of its chat_req: that gives a latency sample.
 //
-// 이 세션에 도달한 모든 브로드캐스트, 자기 줄 포함. main()이 chats_received 통계로 합산하며,
+// 이 세션에 도달한 모든 채팅 줄, 자기 줄 포함. main()이 chats_received 통계로 합산하며,
 // 이것이 부하 테스트의 처리량 수치이다. 이 세션 자신의 이름과 대기 중인 "#<seq>"를 담은 줄은
 // 자기 chat_req의 되돌림이며, 이것이 지연 표본이 된다.
 void dummy_session::on_chat_noti(const chat::chat_noti& noti)
@@ -248,13 +325,33 @@ void dummy_session::on_chat_noti(const chat::chat_noti& noti)
     pending_.erase(it);
 }
 
-// Idempotent. Cancelling the timers ends chat_loop and heartbeat_loop; closing the socket ends run().
-// 멱등이다. 타이머를 취소하면 chat_loop와 heartbeat_loop가 끝나고, 소켓을 닫으면 run()이 끝난다.
+void dummy_session::on_join_room_res(const chat::join_room_res& res)
+{
+    reply_error_ = res.error_code_();
+    reply_timer_.cancel();
+}
+
+void dummy_session::on_leave_room_res(const chat::leave_room_res& res)
+{
+    if (res.error_code_() != nserror::SUCCESS)
+        client_log.warn("[", name_, "] leave room failed: ", res.error_code_());
+    reply_error_ = res.error_code_();
+    reply_timer_.cancel();
+}
+
+void dummy_session::on_room_member_noti(const chat::room_member_noti&)
+{
+    ++member_notis_;
+}
+
+// Idempotent. Cancelling the timers ends room_loop and heartbeat_loop; closing the socket ends run().
+// 멱등이다. 타이머를 취소하면 room_loop와 heartbeat_loop가 끝나고, 소켓을 닫으면 run()이 끝난다.
 void dummy_session::close()
 {
     std::error_code ec;
     chat_timer_.cancel();
     heartbeat_timer_.cancel();
+    reply_timer_.cancel();
     socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
     socket_.close(ec);
 }

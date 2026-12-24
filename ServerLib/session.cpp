@@ -204,6 +204,10 @@ void session::on_disconnect(std::uint8_t tunnel_id, std::uint64_t server_sid)
     if (tunnels_[tunnel_id] != 0 && tunnels_[tunnel_id] == server_sid)
     {
         tunnels_[tunnel_id] = 0;
+        // rooms belong to the LOBBY service: closing its tunnel leaves the room
+        // 방은 LOBBY 서비스의 것이다. 그 터널을 닫으면 방에서 나간다
+        if (tunnel_id == static_cast<std::uint8_t>(lpn::tunnel::lobby))
+            manager_.leave_room(*this);
         send_frame(lpn::make_tunnel(tunnel_id, lpn::packet_type::disconnect, server_sid));
         server_log.info("[session ", id_, "] tunnel ", static_cast<int>(tunnel_id), " closed");
     }
@@ -299,10 +303,10 @@ void session::on_data(const lpn::frame& f)
 }
 
 // Encodes once and hands the bytes to the queue. For a reply to one session; broadcasts encode
-// once in the caller and share the buffer (session_manager::broadcast).
+// once in the caller and share the buffer (session_manager::room_send).
 //
 // 한 번 인코딩해서 바이트를 큐에 넘긴다. 한 세션에 대한 응답용이다. 브로드캐스트는 호출자가
-// 한 번 인코딩해서 버퍼를 공유한다 (session_manager::broadcast).
+// 한 번 인코딩해서 버퍼를 공유한다 (session_manager::room_send).
 void session::send_frame(const lpn::frame& f)
 {
     send(lpn::make_shared_buffer(f));
@@ -508,6 +512,13 @@ void session::retry_write(std::size_t written)
 // 연결을 정확히 한 번 내린다. 소켓과 타이머들을 취소하면 run(), watchdog(), 진행 중인 쓰기, 쓰기 재시도의
 // 대기 중인 비동기 작업이 operation_aborted로 완료되고, 그것들이 끝나며 `self` 참조를 놓는다. 샤드의 맵 항목을
 // 지우면 마지막 참조가 풀린다. 늦게 온 DATA가 라우팅되지 않도록 터널 표를 비운다.
+void session::set_room(room_status status, std::int32_t room_id, lpn::shared_buffer left_noti)
+{
+    room_status_ = status;
+    room_id_ = room_id;
+    room_left_noti_ = std::move(left_noti);
+}
+
 void session::close(std::string_view reason)
 {
     if (!open_)
@@ -522,6 +533,7 @@ void session::close(std::string_view reason)
     send_queue_.clear();
     queued_bytes_ = 0;
     tunnels_.fill(0);
+    manager_.leave_room(*this);
     home_.remove(id_);
     server_log.info("[session ", id_, "] closed: ", reason);
 }

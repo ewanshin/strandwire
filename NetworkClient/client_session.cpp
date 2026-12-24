@@ -32,6 +32,9 @@ client_session::client_session(asio::io_context& io, std::string name)
     lobby_.regist(&client_session::on_login_res);
     lobby_.regist(&client_session::on_chat_res);
     lobby_.regist(&client_session::on_chat_noti);
+    lobby_.regist(&client_session::on_join_room_res);
+    lobby_.regist(&client_session::on_leave_room_res);
+    lobby_.regist(&client_session::on_room_member_noti);
 }
 
 // Launches the connection coroutine. Everything after this runs on the io_context thread; the
@@ -48,6 +51,25 @@ void client_session::start(std::string host, std::uint16_t port)
             return self->run(host, port);
         },
         asio::detached);
+}
+
+// The three console commands below are called on the io_context thread via asio::post from main().
+// 아래 콘솔 명령 셋은 main()에서 asio::post를 거쳐 io_context 스레드에서 호출된다.
+
+void client_session::join_room(std::int32_t room_id)
+{
+    if (!socket_.is_open())
+        return;
+    chat::join_room_req req;
+    req.set_room_id(room_id);
+    send_message(req);
+}
+
+void client_session::leave_room()
+{
+    if (!socket_.is_open())
+        return;
+    send_message(chat::leave_room_req());
 }
 
 // One console line -> one chat_req. Called on the io_context thread via asio::post from main().
@@ -260,4 +282,33 @@ void client_session::on_chat_noti(const chat::chat_noti& noti)
     // Chat is the program's output, not a log line: plain stdout.
     // 채팅은 로그 줄이 아니라 프로그램의 출력이다: 그냥 stdout.
     std::cout << "CHAT from [" << noti.name() << "]: " << noti.text() << std::endl;
+}
+
+namespace
+{
+const char* error_name(std::int32_t code)
+{
+    return nserror::error_code_Name(static_cast<nserror::error_code>(code)).c_str();
+}
+} // namespace
+
+void client_session::on_join_room_res(const chat::join_room_res& res)
+{
+    if (res.error_code_() != nserror::SUCCESS)
+        client_log.warn("JOIN FAILED [", error_name(res.error_code_()), "]");
+    else
+        client_log.info("JOIN OK [room:", res.room_id(), "][members:", res.member_count(), "]");
+}
+
+void client_session::on_leave_room_res(const chat::leave_room_res& res)
+{
+    if (res.error_code_() != nserror::SUCCESS)
+        client_log.warn("LEAVE FAILED [", error_name(res.error_code_()), "]");
+    else
+        client_log.info("LEFT the room");
+}
+
+void client_session::on_room_member_noti(const chat::room_member_noti& noti)
+{
+    client_log.info("ROOM [", noti.name(), "] ", noti.joined() ? "joined" : "left");
 }

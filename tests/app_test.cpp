@@ -101,6 +101,7 @@ void test_defaults()
     CHECK(c.server.session_timeout.count() == 5000);
     CHECK(c.server.backlog == 1024);
     CHECK(c.server.max_sessions == 1000);
+    CHECK(c.server.max_room_members == 300);
     CHECK(c.log.log_level == nslog::level::info);
     CHECK(c.log.folder_name.empty());
     CHECK(c.config_path.empty());
@@ -112,7 +113,7 @@ void test_command_line_and_file()
 {
     const std::string path = write_temp(
         "strandwire_app_test.json",
-        R"({"listen_config": {"port": 12345, "threads": 2, "backlog": 512, "max_sessions": 77}, "log_config": {"level": "debug"}})");
+        R"({"listen_config": {"port": 12345, "threads": 2, "backlog": 512, "max_sessions": 77}, "room_config": {"max_members": 9}, "log_config": {"level": "debug"}})");
     const args a{"--ip", "127.0.0.1", "--sid", "0.0.11.7", "--config", path.c_str()};
     const server_config c = load_config(a.argc(), a.argv());
     CHECK(c.server.ip == "127.0.0.1");               // command line / 명령줄
@@ -121,6 +122,7 @@ void test_command_line_and_file()
     CHECK(c.server.threads == 2);                    // file / 파일
     CHECK(c.server.backlog == 512);                  // file / 파일
     CHECK(c.server.max_sessions == 77);              // file / 파일
+    CHECK(c.server.max_room_members == 9);           // file / 파일
     CHECK(c.log.log_level == nslog::level::debug);   // file / 파일
     CHECK(c.server.session_timeout.count() == 5000); // default: the file did not set it / 기본값: 파일에 없다
     CHECK(c.log.console);                            // default / 기본값
@@ -180,6 +182,19 @@ void test_rejections()
                 load_config(a.argc(), a.argv());
             });
         CHECK(contains(e, "max_sessions") && contains(e, bad));
+        std::filesystem::remove(path);
+    }
+    for (const char* bad : {"0", "65536"})
+    {
+        const std::string path = write_temp("strandwire_app_test_max_members.json",
+                                            std::string(R"({"room_config": {"max_members": )") + bad + "}}");
+        const args a{"--config", path.c_str()};
+        const std::string e = config_error_of(
+            [&]
+            {
+                load_config(a.argc(), a.argv());
+            });
+        CHECK(contains(e, "max_members") && contains(e, bad));
         std::filesystem::remove(path);
     }
     {

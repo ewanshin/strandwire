@@ -114,6 +114,19 @@ struct test_client
         CHECK(res.has_player_id());
         player_id = res.player_id();
     }
+
+    // join_room_req that must succeed; returns the member count
+    // 성공해야 하는 join_room_req. 인원을 돌려준다
+    asio::awaitable<std::int32_t> join(std::int32_t room_id)
+    {
+        chat::join_room_req req;
+        req.set_room_id(room_id);
+        co_await send_msg(req);
+        const auto res = co_await expect<chat::join_room_res>();
+        CHECK(res.error_code_() == nserror::SUCCESS);
+        CHECK(res.room_id() == room_id);
+        co_return res.member_count();
+    }
 };
 
 bool wait_for_count(server& srv, std::size_t expected, std::chrono::milliseconds timeout)
@@ -135,8 +148,8 @@ asio::awaitable<void> sleep_for(asio::io_context& io, std::chrono::milliseconds 
     co_await t.async_wait(asio::use_awaitable);
 }
 
-// Login, chat broadcast, heartbeat, tunnel errors, unknown message, disconnect bookkeeping.
-// 로그인, 채팅 브로드캐스트, 하트비트, 터널 오류, 알 수 없는 메시지, 연결 해제 정리.
+// Login, room chat, heartbeat, tunnel errors, unknown message, disconnect bookkeeping.
+// 로그인, 방 채팅, 하트비트, 터널 오류, 알 수 없는 메시지, 연결 해제 정리.
 void test_main_flow()
 {
     server_options opt;
@@ -217,6 +230,17 @@ void test_main_flow()
                 co_await a.send_msg(again);
                 const auto res = co_await a.expect<chat::login_res>();
                 CHECK(res.error_code_() == nserror::ALREADY_LOGGED_IN);
+            }
+
+            // chat outside a room -> NOT_IN_ROOM; then both join room 1, and a is told b joined
+            // 방 밖의 채팅 -> NOT_IN_ROOM. 그다음 둘 다 방 1에 들어가고, a는 b가 들어왔다는 알림을 받는다
+            co_await a.send_msg(early);
+            CHECK((co_await a.expect<chat::chat_res>()).error_code_() == nserror::NOT_IN_ROOM);
+            CHECK(co_await a.join(1) == 1);
+            CHECK(co_await b.join(1) == 2);
+            {
+                const auto n = co_await a.expect<chat::room_member_noti>();
+                CHECK(n.joined() && n.player_id() == b.player_id && n.name() == "bob");
             }
 
             // chat: sender gets chat_res then chat_noti, the other client gets chat_noti
@@ -656,6 +680,8 @@ void test_send_queue_overflow()
             co_await fast.connect(port);
             co_await fast.open_lobby();
             co_await fast.login("fast");
+            co_await slow.join(1);
+            co_await fast.join(1);
             CHECK(wait_for_count(srv, 2, 5s));
 
             // The fast client reads everything and counts the chat_res to its own lines.
@@ -766,6 +792,7 @@ void test_broadcast_load()
                 co_await c.connect(port);
                 co_await c.open_lobby();
                 co_await c.login("load" + std::to_string(i));
+                co_await c.join(1);
                 ++ready;
                 while (ready < CLIENTS)
                     co_await sleep_for(io, 5ms);
@@ -851,7 +878,8 @@ void test_fuzz_frames()
         return static_cast<std::uint32_t>(rng() % n);
     };
     const std::uint32_t msgids[] = {lpn::msgid_of<chat::login_req>(), lpn::msgid_of<chat::chat_req>(),
-                                    lpn::msgid_of<chat::chat_noti>()};
+                                    lpn::msgid_of<chat::chat_noti>(), lpn::msgid_of<chat::join_room_req>(),
+                                    lpn::msgid_of<chat::leave_room_req>()};
 
     asio::io_context io;
     int answered = 0;
@@ -890,7 +918,7 @@ void test_fuzz_frames()
                     if (rnd(2))
                     {
                         char id[lpn::MSGID_SIZE];
-                        lpn::put_u32(id, msgids[rnd(3)]);
+                        lpn::put_u32(id, msgids[rnd(5)]);
                         body.insert(body.end(), id, id + lpn::MSGID_SIZE);
                     }
                     const std::uint32_t n = rnd(24);
@@ -951,6 +979,7 @@ void test_fuzz_frames()
             co_await c.connect(port);
             co_await c.open_lobby();
             co_await c.login("after-fuzz");
+            CHECK(co_await c.join(1) == 1);
             chat::chat_req req;
             req.set_text("still here");
             co_await c.send_msg(req);
@@ -970,6 +999,164 @@ void test_fuzz_frames()
     google::protobuf::SetLogHandler(old_handler);
 }
 
+// Rooms on a 4-thread server with a cap of 3: every error code, the cap, chat scoped to the room, member
+// notices, and the three ways out (leave_room_req, closing the connection, closing the LOBBY tunnel). Rooms 7
+// and 8 have different owner shards.
+//
+// 상한이 3인 4스레드 서버의 방: 모든 오류 코드, 상한, 방 범위의 채팅, 멤버 알림, 그리고 나가는 세 방법
+// (leave_room_req, 연결 끊기, LOBBY 터널 닫기). 방 7과 8은 맡은 샤드가 다르다.
+void test_rooms()
+{
+    server_options opt;
+    opt.port = 0;
+    opt.backlog = test_support::TEST_BACKLOG;
+    opt.max_sessions = test_support::TEST_MAX_SESSIONS;
+    opt.threads = 4;
+    opt.max_room_members = 3;
+    server srv(opt);
+    srv.init_instance();
+    srv.start();
+    const std::uint16_t port = srv.port();
+
+    asio::io_context io;
+    test_client a(io);
+    test_client b(io);
+    test_client c(io);
+    test_client d(io);
+    test_client e(io);
+    bool done = false;
+
+    asio::co_spawn(
+        io,
+        [&]() -> asio::awaitable<void>
+        {
+            const auto join_error = [](test_client& t, std::int32_t room_id) -> asio::awaitable<std::int32_t>
+            {
+                chat::join_room_req req;
+                req.set_room_id(room_id);
+                co_await t.send_msg(req);
+                co_return (co_await t.expect<chat::join_room_res>()).error_code_();
+            };
+            const auto leave = [](test_client& t) -> asio::awaitable<std::int32_t>
+            {
+                co_await t.send_msg(chat::leave_room_req());
+                co_return (co_await t.expect<chat::leave_room_res>()).error_code_();
+            };
+            const auto chat_line = [](test_client& t, const std::string& text) -> asio::awaitable<std::int32_t>
+            {
+                chat::chat_req req;
+                req.set_text(text);
+                co_await t.send_msg(req);
+                co_return (co_await t.expect<chat::chat_res>()).error_code_();
+            };
+            const auto member = [](test_client& t, const test_client& who, bool joined) -> asio::awaitable<void>
+            {
+                const auto n = co_await t.expect<chat::room_member_noti>();
+                CHECK(n.player_id() == who.player_id && n.joined() == joined);
+            };
+            // nothing is waiting for t: its next frame is the heartbeat reply
+            // t에게 기다리는 것이 없다. t의 다음 프레임은 하트비트 응답이다
+            const auto nothing_for = [](test_client& t) -> asio::awaitable<void>
+            {
+                co_await t.send(lpn::make_heartbeat(lpn::heartbeat_command::noop_req));
+                CHECK((co_await t.read()).type == lpn::packet_type::heartbeat);
+            };
+
+            for (test_client* t : {&a, &b, &c, &d, &e})
+            {
+                co_await t->connect(port);
+                co_await t->open_lobby();
+            }
+            CHECK(co_await join_error(a, 7) == nserror::NOT_LOGGED_IN);
+            CHECK(co_await leave(a) == nserror::NOT_LOGGED_IN);
+            co_await a.login("a");
+            co_await b.login("b");
+            co_await c.login("c");
+            co_await d.login("d");
+            co_await e.login("e");
+
+            CHECK(co_await join_error(a, 0) == nserror::INVALID_ROOM);
+            CHECK(co_await join_error(a, -5) == nserror::INVALID_ROOM);
+            CHECK(co_await leave(a) == nserror::NOT_IN_ROOM);
+            CHECK(co_await chat_line(a, "nobody") == nserror::NOT_IN_ROOM);
+
+            CHECK(co_await a.join(7) == 1);
+            CHECK(co_await join_error(a, 8) == nserror::ALREADY_IN_ROOM);
+            CHECK(co_await b.join(7) == 2);
+            co_await member(a, b, true);
+            CHECK(co_await c.join(7) == 3);
+            co_await member(a, c, true);
+            co_await member(b, c, true);
+            CHECK(co_await join_error(d, 7) == nserror::ROOM_FULL);
+            CHECK(co_await d.join(8) == 1);
+            CHECK(co_await e.join(8) == 2);
+            co_await member(d, e, true);
+
+            // chat reaches the sender's room only
+            // 채팅은 보낸 쪽의 방에만 닿는다
+            CHECK(co_await chat_line(a, "in 7") == nserror::SUCCESS);
+            for (test_client* t : {&a, &b, &c})
+            {
+                const auto n = co_await t->expect<chat::chat_noti>();
+                CHECK(n.text() == "in 7" && n.player_id() == a.player_id);
+            }
+            CHECK(co_await chat_line(e, "in 8") == nserror::SUCCESS);
+            for (test_client* t : {&d, &e})
+                CHECK((co_await t->expect<chat::chat_noti>()).text() == "in 8");
+            for (test_client* t : {&a, &b, &c, &d, &e})
+                co_await nothing_for(*t);
+
+            // leave_room_req: the others are told, and chat no longer reaches the leaver
+            // leave_room_req: 다른 멤버가 알림을 받고, 나간 쪽에는 채팅이 더 닿지 않는다
+            CHECK(co_await leave(b) == nserror::SUCCESS);
+            co_await member(a, b, false);
+            co_await member(c, b, false);
+            CHECK(co_await chat_line(b, "gone") == nserror::NOT_IN_ROOM);
+            CHECK(co_await chat_line(c, "after b") == nserror::SUCCESS);
+            CHECK((co_await a.expect<chat::chat_noti>()).text() == "after b");
+            CHECK((co_await c.expect<chat::chat_noti>()).text() == "after b");
+            co_await nothing_for(b);
+
+            // a closed connection leaves its room, which frees its place
+            // 끊긴 연결은 방에서 나가고, 그 자리가 빈다
+            CHECK(co_await b.join(7) == 3);
+            co_await member(a, b, true);
+            co_await member(c, b, true);
+            c.socket.close();
+            co_await member(a, c, false);
+            co_await member(b, c, false);
+            CHECK(co_await leave(d) == nserror::SUCCESS);
+            co_await member(e, d, false);
+            CHECK(co_await d.join(7) == 3);
+            co_await member(a, d, true);
+            co_await member(b, d, true);
+
+            // the last member out removes the room; the next join creates it again
+            // 마지막 멤버가 나가면 방이 없어지고, 다음 입장이 다시 만든다
+            CHECK(co_await leave(e) == nserror::SUCCESS);
+            CHECK(co_await e.join(8) == 1);
+
+            // closing the LOBBY tunnel leaves the room too
+            // LOBBY 터널을 닫아도 방에서 나간다
+            co_await a.send(lpn::make_tunnel(LOBBY, lpn::packet_type::disconnect, a.lobby_sid));
+            CHECK((co_await a.read()).type == lpn::packet_type::disconnect);
+            co_await member(b, a, false);
+            co_await member(d, a, false);
+
+            for (test_client* t : {&a, &b, &d, &e})
+                t->socket.close();
+            CHECK(wait_for_count(srv, 0, 5s));
+            done = true;
+        },
+        asio::detached);
+
+    io.run_for(30s);
+    CHECK(done);
+
+    srv.stop();
+    srv.wait();
+}
+
 } // namespace
 
 int main()
@@ -983,6 +1170,7 @@ int main()
     server_log.start(log_conf);
 
     test_main_flow();
+    test_rooms();
     test_close_during_write();
     test_timeout();
     test_listen_before_start();

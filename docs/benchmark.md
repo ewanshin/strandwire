@@ -7,8 +7,12 @@ Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and
 
 ## Method
 
-- Every session chats once per interval; the server broadcasts each line to all sessions, the sender included.
-  With N sessions the server sends N² `chat_noti` per interval. That is the offered load.
+- Every session chats once per interval; the server sends each line to all members of the sender's room, the
+  sender included. With N sessions in one room the server sends N² `chat_noti` per interval. That is the offered
+  load.
+- The tables before "Results: Linux, chat rooms" were measured before rooms existed, with every session in one
+  global chat. `--rooms 1 --chats-per-room 0 --max-members 1000` gives the same load now; the comparison servers
+  run with `--rooms 0`.
 - Throughput is `chats_received` over the whole run, including the connect and login ramp. So a server that keeps
   up shows about 96% of the offered load.
 - Latency is the round trip from `chat_req` to the sender's own `chat_noti`. The wire does not change.
@@ -24,6 +28,7 @@ Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and
 ```
 tools/bench.sh [--bin <dir>] [--threads "1 2 4 8"] [--sessions "100 300 1000"] [--clients "1"]
                [--duration 20] [--interval-ms 1000] [--repeat 3] [--port 18765] [--server <command>]
+               [--rooms 10] [--chats-per-room 10] [--max-members 300]
 ```
 
 `--interval-ms` takes one value. The 1000-session tables below came from shell loops:
@@ -172,6 +177,48 @@ Same settings as the Linux runs: 8 client processes, 20 s per run, 3 runs per ce
 Some sessions did not log in in at least one run at 1M with 2, 4 and 8 threads, 2M with 4 and 8, 3M with any
 thread count, and 4M with 1, 4 and 8.
 
+## Results: Linux, chat rooms
+
+1000 sessions, 8 client processes, 20 s per run, 3 runs per cell, `--chats-per-room 10`. Each session joins a
+random room, chats 10 lines one interval apart, leaves and joins another. With K rooms the offered load is about
+1000²/K per interval, a little less for the interval spent leaving.
+
+```
+bash tools/bench.sh --threads "1 4 8" --sessions 1000 --clients 8 --interval-ms 1000 --rooms 10 --chats-per-room 10
+bash tools/bench.sh --threads "1 4 8" --sessions 1000 --clients 8 --interval-ms 100 --rooms 10 --chats-per-room 10
+bash tools/bench.sh --threads "1 4 8" --sessions 1000 --clients 8 --interval-ms 100 --rooms 4 --chats-per-room 10
+```
+
+| Rooms | Interval ms | Threads | Throughput msg/s | Latency p50 | Latency p99 | Server CPU | Client CPU | Connected |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 1000 | 1 | 95,552 | 0.4 ms | 2.4 ms | 36% | 6% | 1000 |
+| 10 | 1000 | 4 | 95,633 | 0.3 ms | 1.0 ms | 67% | 8% | 1000 |
+| 10 | 1000 | 8 | 95,635 | 0.3 ms | 1.0 ms | 80% | 9% | 1000 |
+| 10 | 100 | 1 | 937,529 | 11.1 ms | 14.4 ms | 87% | 24% | 1000 |
+| 10 | 100 | 4 | 963,065 | 1.2 ms | 4.6 ms | 336% | 59% | 1000 |
+| 10 | 100 | 8 | 967,678 | 0.5 ms | 2.0 ms | 502% | 74% | 1000 |
+| 4 | 100 | 1 | 2,299,360 | 16.7 ms | 29.3 ms | 87% | 46% | 1000 |
+| 4 | 100 | 4 | 2,377,460 | 3.1 ms | 15.7 ms | 383% | 96% | 1000 |
+| 4 | 100 | 8 | 2,380,090 | 2.6 ms | 27.2 ms | 699% | 102% | 1000 |
+
+Every session logged in and stayed connected in every run. 10 rooms hold about 100 members each, 4 rooms about 250.
+`room_member_noti` (about 60k per second at 4 rooms, interval 100) is not in the throughput.
+
+The same load as the tables above, one room of everyone (`--rooms 1 --chats-per-room 0 --max-members 1000`),
+measured back to back with the build from before rooms at 1M:
+
+| Run | Threads | Throughput msg/s | Latency p50 | Latency p99 | Server CPU |
+|---|---|---|---|---|---|
+| Global chat (before rooms) | 1 | 963,115 | 2.6 ms | 8.5 ms | 90% |
+| One room of 1000 | 1 | 946,716 | 2.4 ms | 9.3 ms | 87% |
+| Global chat (before rooms) | 4 | 963,112 | 1.0 ms | 3.1 ms | 221% |
+| One room of 1000 | 4 | 947,574 | 0.8 ms | 2.9 ms | 188% |
+
+- Throughput is 1.7% lower because the ramp is longer: each session joins before its first line.
+- In the first version the shard's member list was in join order, and 1 thread used 82% of a core in the kernel
+  instead of 71% (p50 15.7 ms). On loopback the server pays for waking each client process, and writes in join
+  order alternate between processes. The list is now in session id order, which is connection order.
+
 ## Comparison with other implementations
 
 Four chat servers written the usual way in other stacks, measured with the same client and loads on the same
@@ -268,6 +315,8 @@ calls were counted with an `LD_PRELOAD` shim, because `syscw` in `/proc/<pid>/io
 ## What this shows
 
 - Throughput matches N² while the server keeps up: 10k at 100 sessions, 90k at 300 sessions.
+- Rooms cost nothing per message: one room of 1000 matches the global chat it replaced. 10 rooms of about 100 at
+  1M kept p50 at 1.2 ms with 4 threads.
 - On Linux at 1000 sessions the server kept every session up to 4M msg/s with any thread count, and up to 6M with
   16 client processes. At 8M it lost sessions with every thread count.
 - One thread carries 4M. Its CPU falls as the load rises (98% at 2M, 88% at 4M): one `writev` carries up to 64

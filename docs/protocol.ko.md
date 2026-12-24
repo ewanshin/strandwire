@@ -180,7 +180,12 @@ for each byte b of the name:
 | `chat.login_res` | 2301176581 | 89 29 2B 05 | 서버 → 클라이언트 |
 | `chat.chat_req` | 1118036162 | 42 A3 E0 C2 | 클라이언트 → 서버 |
 | `chat.chat_res` | 1084480924 | 40 A3 DD 9C | 서버 → 클라이언트 |
-| `chat.chat_noti` | 2575960202 | 99 8A 08 8A | 서버 → 전원 |
+| `chat.chat_noti` | 2575960202 | 99 8A 08 8A | 서버 → 방 멤버 |
+| `chat.join_room_req` | 939004844 | 37 F8 13 AC | 클라이언트 → 서버 |
+| `chat.join_room_res` | 972560082 | 39 F8 16 D2 | 서버 → 클라이언트 |
+| `chat.leave_room_req` | 2835538883 | A9 02 E3 C3 | 클라이언트 → 서버 |
+| `chat.leave_room_res` | 2869094121 | AB 02 E6 E9 | 서버 → 클라이언트 |
+| `chat.room_member_noti` | 1775779620 | 69 D8 3F 24 | 서버 → 방 멤버 |
 
 필드:
 
@@ -194,6 +199,15 @@ for each byte b of the name:
 | `chat_noti` | 1 | `player_id` | `int32` | required. 보낸 사람 |
 | | 2 | `name` | `string` | required. 서버가 채운다. 위조할 수 없다 |
 | | 3 | `text` | `string` | required |
+| `join_room_req` | 1 | `room_id` | `int32` | required. 1 이상 |
+| `join_room_res` | 1 | `error_code_` | `int32` | required |
+| | 2 | `room_id` | `int32` | optional. 성공 시에만 |
+| | 3 | `member_count` | `int32` | optional. 성공 시에만. 들어온 사람을 포함한다 |
+| `leave_room_req` | - | - | - | 필드 없음 |
+| `leave_room_res` | 1 | `error_code_` | `int32` | required |
+| `room_member_noti` | 1 | `player_id` | `int32` | required. 들어오거나 나간 멤버 |
+| | 2 | `name` | `string` | required |
+| | 3 | `joined` | `bool` | required. `true` = 입장, `false` = 퇴장 |
 
 서버 처리:
 
@@ -203,13 +217,27 @@ for each byte b of the name:
 | | 이름이 비었거나, 64바이트를 넘거나, UTF-8이 아님 | `login_res{INVALID_NAME}` |
 | | 그 외 | `login_res{SUCCESS, player_id}` |
 | `chat_req` | 로그인 전 | `chat_res{NOT_LOGGED_IN}` |
-| | UTF-8이 아님 | `chat_res{INVALID_TEXT}`. 브로드캐스트 없음 |
-| | 그 외 | `chat_res{SUCCESS}` 다음 `chat_noti` 브로드캐스트 |
+| | 방에 없음, 또는 아직 `join_room_res`를 받지 않음 | `chat_res{NOT_IN_ROOM}` |
+| | UTF-8이 아님 | `chat_res{INVALID_TEXT}`. 방에 아무것도 보내지 않는다 |
+| | 그 외 | `chat_res{SUCCESS}` 다음 방에 `chat_noti` |
+| `join_room_req` | 로그인 전 | `join_room_res{NOT_LOGGED_IN}` |
+| | `room_id` < 1 | `join_room_res{INVALID_ROOM}` |
+| | 방에 있음, 또는 입장에 아직 답이 없음 | `join_room_res{ALREADY_IN_ROOM}` |
+| | 방 인원이 `room_config.max_members`(기본 300)명 | `join_room_res{ROOM_FULL}` |
+| | 그 외 | `join_room_res{SUCCESS, room_id, member_count}`. 다른 멤버들에게 `room_member_noti{joined=true}` |
+| `leave_room_req` | 로그인 전 | `leave_room_res{NOT_LOGGED_IN}` |
+| | 방에 없음 | `leave_room_res{NOT_IN_ROOM}` |
+| | 그 외 | `leave_room_res{SUCCESS}`. 남은 멤버들에게 `room_member_noti{joined=false}` |
 
-브로드캐스트:
+방:
 
-- 수신자: LOBBY 터널이 열린 모든 세션, 보낸 사람 포함. 로그인 상태는 확인하지 않는다.
-- 보낸 사람은 `chat_res`를 먼저 받고 그다음 `chat_noti`를 받는다.
+- 방은 멤버가 있는 동안 존재한다. 첫 입장이 방을 만들고, 마지막 멤버가 나가면 없어진다.
+- 세션은 많아야 방 하나에 있다. 방을 바꾸려면 먼저 나간다.
+- `chat_noti`는 보낸 사람의 방의 모든 멤버에게 간다. 보낸 사람도 포함한다. 보낸 사람은 `chat_res`를 먼저 받고 그다음 `chat_noti`를 받는다.
+- 모든 멤버가 방의 `chat_noti`와 `room_member_noti`를 같은 순서로 본다.
+- 방의 패킷은 `join_room_res` 전에도, `leave_room_res` 뒤에도 오지 않는다. 그래서 `chat_noti`에 방 id가 없다.
+- 나가는 방법은 셋이다: `leave_room_req`, LOBBY 터널의 DISCONNECT, 연결 끊기. 어느 쪽이든 다른 멤버들에게 `room_member_noti{joined=false}`가 간다.
+- `room_member_noti`는 그것이 가리키는 멤버에게는 가지 않는다. 멤버 목록은 없다. `join_room_res`는 인원 수만 준다.
 
 메시지 수준 오류:
 
@@ -239,6 +267,10 @@ for each byte b of the name:
 | 201 | `ALREADY_LOGGED_IN` | 이 세션은 이미 로그인됨 |
 | 202 | `INVALID_NAME` | 이름이 비었거나, 너무 길거나, UTF-8이 아님 |
 | 203 | `INVALID_TEXT` | 채팅 텍스트가 UTF-8이 아님 |
+| 204 | `ROOM_FULL` | 방 인원이 `room_config.max_members`명 |
+| 205 | `INVALID_ROOM` | `room_id` < 1 |
+| 206 | `ALREADY_IN_ROOM` | 방에 있거나 입장 중. 먼저 나가야 한다 |
+| 207 | `NOT_IN_ROOM` | 방 밖에서 보낸 `chat_req`나 `leave_room_req` |
 
 범위(도메인당 100): 1-99 시스템, 100-199 인증, 200-299 로비, 300-399 아이템, 400-499 퀘스트, 500-599 리전.
 
@@ -251,9 +283,14 @@ client                                       server
     |<-- CONNECT  tunnel=11 sid=0.0.11.1 -------|   accepted; use this sid in later DATA
     |--- DATA chat.login_req{name} ------------>|
     |<-- DATA chat.login_res{0, player_id} -----|
+    |--- DATA chat.join_room_req{room_id} ----->|
+    |<-- DATA chat.join_room_res{0, id, n} -----|   n members, the client included
+                                                    room_member_noti{joined=true} to the others
     |--- DATA chat.chat_req{text} ------------->|
     |<-- DATA chat.chat_res{0} -----------------|
-    |<-- DATA chat.chat_noti{id, name, text} ---|   also to every other session with the tunnel open
+    |<-- DATA chat.chat_noti{id, name, text} ---|   also to every other member of the room
+    |--- DATA chat.leave_room_req{} ----------->|
+    |<-- DATA chat.leave_room_res{0} -----------|   room_member_noti{joined=false} to the others
     |--- HEARTBEAT NOOPREQ -------------------->|   every 3 seconds
     |<-- HEARTBEAT NOOPRES ---------------------|
 ```
@@ -308,6 +345,26 @@ CONNECT 수락, 14바이트:
 00 00 00 1B | 03 | 0B | 00 00 00 00 00 0B 00 01 | 99 8A 08 8A | 08 01 12 05 61 6C 69 63 65 1A 02 68 69
 ```
 
+`chat.join_room_req{room_id=7}`, 20바이트:
+```
+00 00 00 10 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 37 F8 13 AC | 08 07
+```
+
+`chat.join_room_res{error_code_=0, room_id=7, member_count=12}`, 24바이트:
+```
+00 00 00 14 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 39 F8 16 D2 | 08 00 10 07 18 0C
+```
+
+`chat.leave_room_req{}`, 18바이트:
+```
+00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | A9 02 E3 C3
+```
+
+`chat.room_member_noti{player_id=1, name="alice", joined=true}`, 29바이트:
+```
+00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01
+```
+
 NOOPREQ와 NOOPRES, 각 6바이트:
 ```
 00 00 00 02 | 06 | 03
@@ -328,7 +385,8 @@ REGION anycast CONNECT에 대한 FAILED 응답, 14바이트. `type_` = 4, `param
 5. 연결 직후 CONNECT를 보낸다. 수락 패킷의 sid를 저장하고 이후 DATA에 쓴다.
 6. 3초마다 NOOPREQ를 보낸다. 보내지 않으면 서버가 5초 후 연결을 닫는다.
 7. 문자열은 UTF-8이다.
-8. 출력을 11절의 예제와 바이트 단위로 비교한다.
+8. 채팅하기 전에 `join_room_req`를 보낸다. 방 밖의 `chat_req`는 `NOT_IN_ROOM`을 받는다.
+9. 출력을 11절의 예제와 바이트 단위로 비교한다.
 
 ## 13. 설계 결정
 

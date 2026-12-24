@@ -262,6 +262,28 @@ void test_documented_examples()
     CHECK(data(chat_noti) == from_hex("00 00 00 1B | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
                                       "99 8A 08 8A | 08 01 12 05 61 6C 69 63 65 1A 02 68 69"));
 
+    chat::join_room_req join_room_req;
+    join_room_req.set_room_id(7);
+    CHECK(data(join_room_req) == from_hex("00 00 00 10 | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                          "37 F8 13 AC | 08 07"));
+
+    chat::join_room_res join_room_res;
+    join_room_res.set_error_code_(0);
+    join_room_res.set_room_id(7);
+    join_room_res.set_member_count(12);
+    CHECK(data(join_room_res) == from_hex("00 00 00 14 | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                          "39 F8 16 D2 | 08 00 10 07 18 0C"));
+
+    CHECK(data(chat::leave_room_req()) == from_hex("00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                                   "A9 02 E3 C3"));
+
+    chat::room_member_noti room_member_noti;
+    room_member_noti.set_player_id(1);
+    room_member_noti.set_name("alice");
+    room_member_noti.set_joined(true);
+    CHECK(data(room_member_noti) == from_hex("00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                             "69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01"));
+
     CHECK(lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_req)) == from_hex("00 00 00 02 | 06 | 03"));
     CHECK(lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_res)) == from_hex("00 00 00 02 | 06 | 04"));
 
@@ -276,6 +298,11 @@ void test_documented_examples()
     CHECK(lpn::msgid_of<chat::chat_req>() == 1118036162u);
     CHECK(lpn::msgid_of<chat::chat_res>() == 1084480924u);
     CHECK(lpn::msgid_of<chat::chat_noti>() == 2575960202u);
+    CHECK(lpn::msgid_of<chat::join_room_req>() == 939004844u);
+    CHECK(lpn::msgid_of<chat::join_room_res>() == 972560082u);
+    CHECK(lpn::msgid_of<chat::leave_room_req>() == 2835538883u);
+    CHECK(lpn::msgid_of<chat::leave_room_res>() == 2869094121u);
+    CHECK(lpn::msgid_of<chat::room_member_noti>() == 1775779620u);
 }
 
 void test_decode_rejections()
