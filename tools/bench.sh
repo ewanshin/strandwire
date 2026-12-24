@@ -52,9 +52,28 @@ echo "open file limit: $(ulimit -n)" >&2
 
 work="$(mktemp -d)"
 server_pid=""
+
+# SIGINT, then SIGKILL if the server is still running after 5 seconds.
+# SIGINT를 보내고, 5초 뒤에도 서버가 돌고 있으면 SIGKILL을 보낸다.
+stop_server()
+{
+    [ -n "$server_pid" ] || return 0
+    kill -INT "$server_pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$server_pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if kill -0 "$server_pid" 2>/dev/null; then
+        echo "server did not stop on SIGINT; killing it" >&2
+        kill -KILL "$server_pid" 2>/dev/null || true
+    fi
+    wait "$server_pid" 2>/dev/null || true
+    server_pid=""
+}
+
 cleanup()
 {
-    [ -n "$server_pid" ] && kill -INT "$server_pid" 2>/dev/null || true
+    stop_server
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -215,7 +234,5 @@ for t in $threads; do
         done
     done
 
-    kill -INT "$server_pid" 2>/dev/null || true
-    wait "$server_pid" 2>/dev/null || true
-    server_pid=""
+    stop_server
 done
