@@ -44,6 +44,25 @@ done
 | `all logged in` | 모든 반복에서 모든 `DummyClient`가 0으로 끝났다 |
 | `connected` | 반복 중 끝까지 연결이 남은 세션 수의 최솟값 |
 
+## 프로파일
+
+RelWithDebInfo 빌드를 프로파일한다. Release에는 심볼이 없다.
+
+| 도구 | OS | root | 보여 주는 것 |
+|---|---|---|---|
+| `perf record -g -e cpu-clock -p <pid>` | Linux | `kernel.perf_event_paranoid` 1 이하 | 커널을 포함해 서버 CPU가 어디에 쓰이는지 |
+| `sample <pid> 3` | macOS | 아니오 | 모든 스레드의 사용자 스택. 시스템 콜 안에서 잠든 스레드도 |
+| `spindump <pid> 3 10` | macOS | 예 | 커널 프레임과 막힌 스레드가 무엇을 기다리는지 |
+| `netstat -s -p tcp` | macOS | 예 | TCP 카운터(재전송, 드롭). root가 아니면 모두 0 |
+| `sysctl net.inet.tcp.reass.overflows` | macOS | 아니오 | TCP 재조립이 버린 순서가 어긋난 세그먼트 |
+| `netstat -I lo0 -b` | macOS | 아니오 | 루프백의 나간 패킷과 들어온 패킷. 차이가 잃은 패킷 |
+| `netstat -m` | macOS | 아니오 | 사용 중인 mbuf와 거절된 메모리 요청 |
+
+- WSL2에는 하드웨어 PMU가 없어 `perf`에 `-e cpu-clock`이 필요하다. WSL VM은 쉬면 멈추고
+  `kernel.perf_event_paranoid`를 되돌린다. 실행과 같은 명령줄에서 설정한다.
+- macOS 커널 프레임은 Apple의 Kernel Debug Kit 없이는 심볼이 없다. SIP가 dtrace를 막는다. `spindump`는 된다.
+- 카운터는 한 실행의 전후를 비교한다. 대부분 부팅 이후의 합계다.
+
 ## 환경
 
 | 항목 | macOS | Linux |

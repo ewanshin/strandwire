@@ -44,6 +44,25 @@ done
 | `all logged in` | Every `DummyClient` exited 0 in every repeat |
 | `connected` | Fewest sessions still open at the end of any repeat |
 
+## Profiling
+
+Profile a RelWithDebInfo build; Release has no symbols.
+
+| Tool | OS | Root | Shows |
+|---|---|---|---|
+| `perf record -g -e cpu-clock -p <pid>` | Linux | `kernel.perf_event_paranoid` 1 or lower | Where server CPU goes, kernel included |
+| `sample <pid> 3` | macOS | no | User stacks of every thread, including threads asleep in a system call |
+| `spindump <pid> 3 10` | macOS | yes | Kernel frames and what a blocked thread waits for |
+| `netstat -s -p tcp` | macOS | yes | TCP counters (retransmits, drops); without root all are 0 |
+| `sysctl net.inet.tcp.reass.overflows` | macOS | no | Out-of-order segments dropped by TCP reassembly |
+| `netstat -I lo0 -b` | macOS | no | Loopback packets out and in; the gap is packets lost |
+| `netstat -m` | macOS | no | mbufs in use and memory requests denied |
+
+- WSL2 has no hardware PMU, so `perf` needs `-e cpu-clock`. The WSL VM stops when idle and resets
+  `kernel.perf_event_paranoid`; set it in the same command line as the run.
+- macOS kernel frames are unsymbolicated without Apple's Kernel Debug Kit. SIP blocks dtrace; `spindump` works.
+- Compare a counter before and after one run; most are totals since boot.
+
 ## Environments
 
 | Item | macOS | Linux |
