@@ -34,12 +34,14 @@ Latest tag `v1.0.0` (2026-12-22).
   - Windows: CMake, and the VS solution in Debug and Release.
   - Linux (WSL2): also with `ulimit -n 256`.
   - macOS: with the stock limits (`kern.ipc.somaxconn` 128, `ulimit -n` 256), and `smoke_test` 20 times in a row.
-- Chat rooms and the room list (2026-12-25, new messages, no change to existing bytes): verified on Windows and
-  Linux; macOS not yet.
+- Chat rooms and the room list (2026-12-25, new messages, no change to existing bytes): verified on Windows, Linux
+  and macOS.
   - Windows: CMake and the VS solution in Debug and Release, 0 warnings, all four tests. `smoke_test` 50 times in a
     row on CMake Debug and VS Release. `NetworkClient` `/rooms`, `/join`, `/leave` and `DummyClient` with 100 sessions
     in 5 rooms.
   - Linux (WSL2): `linux` and `linux-release`, all four tests. `smoke_test` 50 times (Release) and 20 times (Debug).
+  - macOS: `macos` and `macos-release`, 0 warnings, all four tests. `smoke_test` 20 times (Release) and 10 times
+    (Debug). `DummyClient` with 200 sessions in 5 rooms, all connected. `NetworkClient` `/join`, `/rooms`, `/leave`.
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.
@@ -640,13 +642,12 @@ Not covered by the automated tests, because their stdin is not a console.
 - Typing Korean into the Windows console (`console::read_line`): confirmed by the user (2026-09-19).
 - ESC on the Windows server (`console::key_watcher`): confirmed by the user (2026-09-19).
   ESC → sessions closed → `server stopped` → exit code 0.
-- The POSIX path of `common/console.h` (termios, poll-based ESC watcher) on Linux (WSL2, 2026-12-25), driven
-  through a pseudo-terminal:
+- The POSIX path of `common/console.h` (termios, poll-based ESC watcher) on Linux (WSL2) and macOS, 2026-12-25,
+  driven through a pseudo-terminal:
   - A lone ESC stops the server with exit code 0 and logs `ESC pressed: stopping`.
   - Arrow keys (`ESC [ A`), F1 (`ESC O P`) and letters do not stop it.
   - After exit the terminal has `icanon` and `echo` again.
   - With stdin a pipe the watcher is inactive (no prompt), and SIGTERM still exits with 0.
-- On macOS that path has only been compiled.
   It has not been exercised with real key presses; automated runs have a non-console stdin, so it stays inactive.
 
 ## Change procedures

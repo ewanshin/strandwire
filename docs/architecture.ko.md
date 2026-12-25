@@ -34,10 +34,12 @@
   - Windows: CMake, 그리고 VS 솔루션 Debug와 Release.
   - Linux(WSL2): `ulimit -n 256`에서도.
   - macOS: 기본 한도(`kern.ipc.somaxconn` 128, `ulimit -n` 256)에서, 그리고 `smoke_test` 연속 20회.
-- 채팅방과 방 목록(2026-12-25, 새 메시지, 기존 바이트는 그대로): Windows와 Linux에서 검증했다. macOS는 아직이다.
+- 채팅방과 방 목록(2026-12-25, 새 메시지, 기존 바이트는 그대로): Windows, Linux, macOS에서 검증했다.
   - Windows: CMake와 VS 솔루션의 Debug와 Release, 경고 0개, 테스트 4개. CMake Debug와 VS Release에서 `smoke_test`
     50번 연속. `NetworkClient`의 `/rooms`, `/join`, `/leave`와 방 5개에 세션 100개를 둔 `DummyClient`.
   - Linux(WSL2): `linux`와 `linux-release`, 테스트 4개. `smoke_test` 50번(Release)과 20번(Debug).
+  - macOS: `macos`와 `macos-release`, 경고 0개, 테스트 4개. `smoke_test` 20번(Release)과 10번(Debug). 방 5개에
+    세션 200개를 둔 `DummyClient`, 모두 연결 유지. `NetworkClient`의 `/join`, `/rooms`, `/leave`.
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.
@@ -619,13 +621,12 @@ ctest --preset windows-msvc -R smoke_test --output-on-failure  # one
 - Windows 콘솔에 한국어 입력(`console::read_line`): 사용자가 확인(2026-09-19).
 - Windows 서버에서 ESC(`console::key_watcher`): 사용자가 확인(2026-09-19).
   ESC → 세션 종료 → `server stopped` → 종료 코드 0.
-- `common/console.h`의 POSIX 경로(termios, poll 기반 ESC 감시)를 Linux(WSL2, 2026-12-25)에서 가상 터미널로
-  확인했다:
+- `common/console.h`의 POSIX 경로(termios, poll 기반 ESC 감시)를 Linux(WSL2)와 macOS에서 2026-12-25에 가상
+  터미널로 확인했다:
   - ESC 하나면 서버가 종료 코드 0으로 멈추고 `ESC pressed: stopping`을 남긴다.
   - 화살표 키(`ESC [ A`), F1(`ESC O P`), 문자로는 멈추지 않는다.
   - 종료 뒤 터미널에 `icanon`과 `echo`가 돌아온다.
   - stdin이 파이프이면 감시가 꺼지고(안내 없음), SIGTERM으로는 코드 0으로 끝난다.
-- macOS에서는 그 경로를 컴파일만 했다.
   실제 키 입력으로는 써 보지 않았다. 자동 실행은 stdin이 콘솔이 아니라서 비활성 상태로 남는다.
 
 ## 변경 절차
