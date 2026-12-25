@@ -877,9 +877,9 @@ void test_fuzz_frames()
     {
         return static_cast<std::uint32_t>(rng() % n);
     };
-    const std::uint32_t msgids[] = {lpn::msgid_of<chat::login_req>(), lpn::msgid_of<chat::chat_req>(),
-                                    lpn::msgid_of<chat::chat_noti>(), lpn::msgid_of<chat::join_room_req>(),
-                                    lpn::msgid_of<chat::leave_room_req>()};
+    const std::uint32_t msgids[] = {lpn::msgid_of<chat::login_req>(),      lpn::msgid_of<chat::chat_req>(),
+                                    lpn::msgid_of<chat::chat_noti>(),      lpn::msgid_of<chat::join_room_req>(),
+                                    lpn::msgid_of<chat::leave_room_req>(), lpn::msgid_of<chat::room_list_req>()};
 
     asio::io_context io;
     int answered = 0;
@@ -918,7 +918,7 @@ void test_fuzz_frames()
                     if (rnd(2))
                     {
                         char id[lpn::MSGID_SIZE];
-                        lpn::put_u32(id, msgids[rnd(5)]);
+                        lpn::put_u32(id, msgids[rnd(6)]);
                         body.insert(body.end(), id, id + lpn::MSGID_SIZE);
                     }
                     const std::uint32_t n = rnd(24);
@@ -1000,11 +1000,11 @@ void test_fuzz_frames()
 }
 
 // Rooms on a 4-thread server with a cap of 3: every error code, the cap, chat scoped to the room, member
-// notices, and the three ways out (leave_room_req, closing the connection, closing the LOBBY tunnel). Rooms 7
-// and 8 have different owner shards.
+// notices, the room list, and the three ways out (leave_room_req, closing the connection, closing the LOBBY
+// tunnel). Rooms 7 and 8 have different owner shards.
 //
-// 상한이 3인 4스레드 서버의 방: 모든 오류 코드, 상한, 방 범위의 채팅, 멤버 알림, 그리고 나가는 세 방법
-// (leave_room_req, 연결 끊기, LOBBY 터널 닫기). 방 7과 8은 맡은 샤드가 다르다.
+// 상한이 3인 4스레드 서버의 방: 모든 오류 코드, 상한, 방 범위의 채팅, 멤버 알림, 방 목록, 그리고 나가는
+// 세 방법(leave_room_req, 연결 끊기, LOBBY 터널 닫기). 방 7과 8은 맡은 샤드가 다르다.
 void test_rooms()
 {
     server_options opt;
@@ -1049,6 +1049,20 @@ void test_rooms()
                 co_await t.send_msg(req);
                 co_return (co_await t.expect<chat::chat_res>()).error_code_();
             };
+            // the room list as "id:count id:count"
+            // 방 목록을 "id:인원 id:인원"으로
+            const auto rooms = [](test_client& t) -> asio::awaitable<std::string>
+            {
+                co_await t.send_msg(chat::room_list_req());
+                const auto res = co_await t.expect<chat::room_list_res>();
+                CHECK(res.error_code_() == nserror::SUCCESS);
+                CHECK(res.max_members() == 3);
+                std::string out;
+                for (const chat::room_info& r : res.rooms())
+                    out +=
+                        (out.empty() ? "" : " ") + std::to_string(r.room_id()) + ":" + std::to_string(r.member_count());
+                co_return out;
+            };
             const auto member = [](test_client& t, const test_client& who, bool joined) -> asio::awaitable<void>
             {
                 const auto n = co_await t.expect<chat::room_member_noti>();
@@ -1069,6 +1083,8 @@ void test_rooms()
             }
             CHECK(co_await join_error(a, 7) == nserror::NOT_LOGGED_IN);
             CHECK(co_await leave(a) == nserror::NOT_LOGGED_IN);
+            co_await a.send_msg(chat::room_list_req());
+            CHECK((co_await a.expect<chat::room_list_res>()).error_code_() == nserror::NOT_LOGGED_IN);
             co_await a.login("a");
             co_await b.login("b");
             co_await c.login("c");
@@ -1079,6 +1095,7 @@ void test_rooms()
             CHECK(co_await join_error(a, -5) == nserror::INVALID_ROOM);
             CHECK(co_await leave(a) == nserror::NOT_IN_ROOM);
             CHECK(co_await chat_line(a, "nobody") == nserror::NOT_IN_ROOM);
+            CHECK(co_await rooms(a) == "");
 
             CHECK(co_await a.join(7) == 1);
             CHECK(co_await join_error(a, 8) == nserror::ALREADY_IN_ROOM);
@@ -1105,6 +1122,10 @@ void test_rooms()
                 CHECK((co_await t->expect<chat::chat_noti>()).text() == "in 8");
             for (test_client* t : {&a, &b, &c, &d, &e})
                 co_await nothing_for(*t);
+
+            // the list gathers both owner shards, in room id order, from inside a room or not
+            // 목록은 두 맡은 샤드를 모아 방 id 순서로 온다. 방 안에서든 밖에서든
+            CHECK(co_await rooms(e) == "7:3 8:2");
 
             // leave_room_req: the others are told, and chat no longer reaches the leaver
             // leave_room_req: 다른 멤버가 알림을 받고, 나간 쪽에는 채팅이 더 닿지 않는다
@@ -1134,6 +1155,7 @@ void test_rooms()
             // the last member out removes the room; the next join creates it again
             // 마지막 멤버가 나가면 방이 없어지고, 다음 입장이 다시 만든다
             CHECK(co_await leave(e) == nserror::SUCCESS);
+            CHECK(co_await rooms(e) == "7:3");
             CHECK(co_await e.join(8) == 1);
 
             // closing the LOBBY tunnel leaves the room too

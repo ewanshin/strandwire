@@ -28,6 +28,7 @@ public:
     void send_chat(std::string_view text);
     void join_room(std::int32_t room_id);
     void leave_room();
+    void list_rooms();
     void close();
 
 private:
@@ -44,6 +45,7 @@ private:
     void on_join_room_res(const chat::join_room_res& res);
     void on_leave_room_res(const chat::leave_room_res& res);
     void on_room_member_noti(const chat::room_member_noti& noti);
+    void on_room_list_res(const chat::room_list_res& res);
 
     asio::io_context& io_;
     asio::ip::tcp::socket socket_;

@@ -16,6 +16,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -284,6 +285,21 @@ void test_documented_examples()
     CHECK(data(room_member_noti) == from_hex("00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
                                              "69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01"));
 
+    CHECK(data(chat::room_list_req()) == from_hex("00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                                  "AC F7 34 E2"));
+
+    chat::room_list_res room_list_res;
+    room_list_res.set_error_code_(0);
+    for (const auto& [room_id, members] : {std::pair{7, 2}, std::pair{8, 1}})
+    {
+        chat::room_info* info = room_list_res.add_rooms();
+        info->set_room_id(room_id);
+        info->set_member_count(members);
+    }
+    room_list_res.set_max_members(300);
+    CHECK(data(room_list_res) == from_hex("00 00 00 1F | 03 | 0B | 00 00 00 00 00 0B 00 01 | "
+                                          "AA F7 31 BC | 08 00 12 04 08 07 10 02 12 04 08 08 10 01 18 AC 02"));
+
     CHECK(lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_req)) == from_hex("00 00 00 02 | 06 | 03"));
     CHECK(lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_res)) == from_hex("00 00 00 02 | 06 | 04"));
 
@@ -303,6 +319,8 @@ void test_documented_examples()
     CHECK(lpn::msgid_of<chat::leave_room_req>() == 2835538883u);
     CHECK(lpn::msgid_of<chat::leave_room_res>() == 2869094121u);
     CHECK(lpn::msgid_of<chat::room_member_noti>() == 1775779620u);
+    CHECK(lpn::msgid_of<chat::room_list_req>() == 2901882082u);
+    CHECK(lpn::msgid_of<chat::room_list_res>() == 2868326844u);
 }
 
 void test_decode_rejections()

@@ -81,6 +81,12 @@ public:
     // buf to every member of s's room, s included; dropped if the owner does not count s as a member.
     // s의 방의 모든 멤버에게(s 포함) buf를 보낸다. 맡은 샤드가 s를 멤버로 세지 않으면 버린다.
     void room_send(session& s, lpn::shared_buffer buf);
+    // Called with every room in room_id order. Runs on s's shard, only if s and its LOBBY tunnel are still open.
+    // 모든 방과 함께 room_id 순서로 불린다. s의 샤드에서, s와 그 LOBBY 터널이 아직 열려 있을 때만 실행된다.
+    using room_list_done = void (*)(session& s, const std::vector<shard::room_count>& rooms);
+    // Asks every shard for the rooms it owns and gathers the answers on s's shard.
+    // 모든 샤드에 맡은 방을 묻고, 답을 s의 샤드에서 모은다.
+    void list_rooms(const std::shared_ptr<session>& s, room_list_done done);
 
     // Id counters. Session ids number every connection; player ids are issued at login only.
     // Atomics because sessions call these from their shards, i.e. from any worker thread.

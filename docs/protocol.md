@@ -186,6 +186,8 @@ Dispatch:
 | `chat.leave_room_req` | 2835538883 | A9 02 E3 C3 | client → server |
 | `chat.leave_room_res` | 2869094121 | AB 02 E6 E9 | server → client |
 | `chat.room_member_noti` | 1775779620 | 69 D8 3F 24 | server → room members |
+| `chat.room_list_req` | 2901882082 | AC F7 34 E2 | client → server |
+| `chat.room_list_res` | 2868326844 | AA F7 31 BC | server → client |
 
 Fields:
 
@@ -208,6 +210,12 @@ Fields:
 | `room_member_noti` | 1 | `player_id` | `int32` | required. The member who joined or left |
 | | 2 | `name` | `string` | required |
 | | 3 | `joined` | `bool` | required. `true` = joined, `false` = left |
+| `room_list_req` | - | - | - | No fields |
+| `room_list_res` | 1 | `error_code_` | `int32` | required |
+| | 2 | `rooms` | `room_info` | repeated. Rooms with members, in `room_id` order |
+| | 3 | `max_members` | `int32` | optional. Only on success. The size limit of one room (`room_config.max_members`) |
+| `room_info` | 1 | `room_id` | `int32` | required |
+| | 2 | `member_count` | `int32` | required. Members who have joined, at least 1 |
 
 Server handling:
 
@@ -228,6 +236,8 @@ Server handling:
 | `leave_room_req` | Before login | `leave_room_res{NOT_LOGGED_IN}` |
 | | Not in a room | `leave_room_res{NOT_IN_ROOM}` |
 | | Otherwise | `leave_room_res{SUCCESS}`. `room_member_noti{joined=false}` to the remaining members |
+| `room_list_req` | Before login | `room_list_res{NOT_LOGGED_IN}` |
+| | Otherwise (in a room or not) | `room_list_res{SUCCESS, rooms, max_members}` |
 
 Rooms:
 
@@ -238,6 +248,8 @@ Rooms:
 - No packet of a room arrives before `join_room_res` or after `leave_room_res`. So `chat_noti` carries no room id.
 - Three ways out: `leave_room_req`, DISCONNECT of the LOBBY tunnel, closing the connection. Each sends `room_member_noti{joined=false}` to the other members.
 - `room_member_noti` does not go to the member it names. There is no member list; `join_room_res` gives only the count.
+- `room_list_res` is a snapshot gathered from every shard; counts may have changed by the time it arrives.
+- The list is not paged: a room takes at most 12 bytes, so 65,000 rooms fit in a 1 MiB frame.
 
 Message-level errors:
 
@@ -283,6 +295,8 @@ client                                       server
     |<-- CONNECT  tunnel=11 sid=0.0.11.1 -------|   accepted; use this sid in later DATA
     |--- DATA chat.login_req{name} ------------>|
     |<-- DATA chat.login_res{0, player_id} -----|
+    |--- DATA chat.room_list_req{} ------------>|
+    |<-- DATA chat.room_list_res{0, rooms} -----|   (room_id, member_count) in room_id order
     |--- DATA chat.join_room_req{room_id} ----->|
     |<-- DATA chat.join_room_res{0, id, n} -----|   n members, the client included
                                                     room_member_noti{joined=true} to the others
@@ -363,6 +377,16 @@ CONNECT accept, 14 bytes:
 `chat.room_member_noti{player_id=1, name="alice", joined=true}`, 29 bytes:
 ```
 00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01
+```
+
+`chat.room_list_req{}`, 18 bytes:
+```
+00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | AC F7 34 E2
+```
+
+`chat.room_list_res{error_code_=0, rooms=[{room_id=7, member_count=2}, {room_id=8, member_count=1}], max_members=300}`, 35 bytes:
+```
+00 00 00 1F | 03 | 0B | 00 00 00 00 00 0B 00 01 | AA F7 31 BC | 08 00 12 04 08 07 10 02 12 04 08 08 10 01 18 AC 02
 ```
 
 NOOPREQ and NOOPRES, 6 bytes each:

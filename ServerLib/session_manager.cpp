@@ -137,6 +137,43 @@ void session_manager::room_send(session& s, lpn::shared_buffer buf)
                });
 }
 
+// Each shard answers with a post back to s's shard. The gather state is touched only there, so it needs
+// no lock and no atomic counter.
+//
+// 각 샤드는 s의 샤드로 post해서 답한다. 모으는 상태는 그 샤드에서만 만지므로 락도 atomic 카운터도
+// 필요 없다.
+void session_manager::list_rooms(const std::shared_ptr<session>& s, room_list_done done)
+{
+    struct gather
+    {
+        std::vector<shard::room_count> rooms;
+        std::size_t pending = 0;
+    };
+    auto g = std::make_shared<gather>();
+    g->pending = shards_.size();
+    for (auto& sh : shards_)
+        asio::post(sh->executor(),
+                   [&source = *sh, s, g, done]
+                   {
+                       asio::post(s->home().executor(),
+                                  [s, g, done, part = source.room_counts()]
+                                  {
+                                      g->rooms.insert(g->rooms.end(), part.begin(), part.end());
+                                      if (--g->pending != 0)
+                                          return;
+                                      constexpr auto LOBBY = static_cast<std::uint8_t>(lpn::tunnel::lobby);
+                                      if (!s->is_open() || !s->tunnel_open(LOBBY))
+                                          return;
+                                      std::sort(g->rooms.begin(), g->rooms.end(),
+                                                [](const shard::room_count& a, const shard::room_count& b)
+                                                {
+                                                    return a.room_id < b.room_id;
+                                                });
+                                      done(*s, g->rooms);
+                                  });
+                   });
+}
+
 // Fan-out of one encoded packet: every recipient gets the same shared_buffer (one copy of the bytes).
 // The owner's own members get it with a plain call, the other shards with one post each, not one per
 // session. Each shard therefore sees the room's packets in the owner's order. The tunnel check runs

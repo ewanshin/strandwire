@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "ServerLib/server_log.h"
 #include "ServerLib/session.h"
@@ -177,6 +178,36 @@ void on_leave_room_req(session& s, const chat::leave_room_req&)
     s.send_message(lpn::tunnel::lobby, res);
 }
 
+// The gathered rooms, back on the session's shard.
+// 모은 방 목록. 세션의 샤드로 돌아와서 실행된다.
+void on_room_list_done(session& s, const std::vector<shard::room_count>& rooms)
+{
+    chat::room_list_res res;
+    res.set_error_code_(nserror::SUCCESS);
+    for (const shard::room_count& r : rooms)
+    {
+        chat::room_info* info = res.add_rooms();
+        info->set_room_id(r.room_id);
+        info->set_member_count(static_cast<std::int32_t>(r.members));
+    }
+    res.set_max_members(static_cast<std::int32_t>(s.context().max_room_members));
+    s.send_message(lpn::tunnel::lobby, res);
+}
+
+// room_list_req: the answer comes later, from on_room_list_done(), once every shard has listed the rooms it owns.
+// room_list_req: 답은 나중에 on_room_list_done()에서 온다. 모든 샤드가 맡은 방을 알려 준 뒤다.
+void on_room_list_req(session& s, const chat::room_list_req&)
+{
+    if (!s.logged_in())
+    {
+        chat::room_list_res res;
+        res.set_error_code_(nserror::NOT_LOGGED_IN);
+        s.send_message(lpn::tunnel::lobby, res);
+        return;
+    }
+    s.manager().list_rooms(s.shared_from_this(), &on_room_list_done);
+}
+
 } // namespace
 
 // The msgid of each handler is derived from its parameter type (chat.login_req etc.), so this is
@@ -190,4 +221,5 @@ void register_lobby_handlers(lpn::message_dispatcher<session>& dispatcher)
     dispatcher.regist(&on_chat_req);
     dispatcher.regist(&on_join_room_req);
     dispatcher.regist(&on_leave_room_req);
+    dispatcher.regist(&on_room_list_req);
 }

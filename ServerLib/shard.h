@@ -88,6 +88,14 @@ public:
     // 샤드 번호별 멤버 수. 방이 없으면 nullptr.
     const std::vector<std::uint32_t>* room_shards(std::int32_t room_id) const;
     bool room_has(std::int32_t room_id, std::uint32_t session_id) const;
+    struct room_count
+    {
+        std::int32_t room_id;
+        std::size_t members;
+    };
+    // Every room this shard owns, in no order.
+    // 이 샤드가 맡은 모든 방. 순서는 없다.
+    std::vector<room_count> room_counts() const;
 
     // Room members that live on this shard, whoever owns the room. Shard thread only.
     // 이 샤드에 사는 방 멤버. 방을 누가 맡든 상관없다. 샤드 스레드 전용.

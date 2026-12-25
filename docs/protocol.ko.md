@@ -186,6 +186,8 @@ for each byte b of the name:
 | `chat.leave_room_req` | 2835538883 | A9 02 E3 C3 | 클라이언트 → 서버 |
 | `chat.leave_room_res` | 2869094121 | AB 02 E6 E9 | 서버 → 클라이언트 |
 | `chat.room_member_noti` | 1775779620 | 69 D8 3F 24 | 서버 → 방 멤버 |
+| `chat.room_list_req` | 2901882082 | AC F7 34 E2 | 클라이언트 → 서버 |
+| `chat.room_list_res` | 2868326844 | AA F7 31 BC | 서버 → 클라이언트 |
 
 필드:
 
@@ -208,6 +210,12 @@ for each byte b of the name:
 | `room_member_noti` | 1 | `player_id` | `int32` | required. 들어오거나 나간 멤버 |
 | | 2 | `name` | `string` | required |
 | | 3 | `joined` | `bool` | required. `true` = 입장, `false` = 퇴장 |
+| `room_list_req` | - | - | - | 필드 없음 |
+| `room_list_res` | 1 | `error_code_` | `int32` | required |
+| | 2 | `rooms` | `room_info` | repeated. 멤버가 있는 방, `room_id` 오름차순 |
+| | 3 | `max_members` | `int32` | optional. 성공 시에만. 방 하나의 정원(`room_config.max_members`) |
+| `room_info` | 1 | `room_id` | `int32` | required |
+| | 2 | `member_count` | `int32` | required. 입장한 멤버 수, 1 이상 |
 
 서버 처리:
 
@@ -228,6 +236,8 @@ for each byte b of the name:
 | `leave_room_req` | 로그인 전 | `leave_room_res{NOT_LOGGED_IN}` |
 | | 방에 없음 | `leave_room_res{NOT_IN_ROOM}` |
 | | 그 외 | `leave_room_res{SUCCESS}`. 남은 멤버들에게 `room_member_noti{joined=false}` |
+| `room_list_req` | 로그인 전 | `room_list_res{NOT_LOGGED_IN}` |
+| | 그 외(방 안이든 밖이든) | `room_list_res{SUCCESS, rooms, max_members}` |
 
 방:
 
@@ -238,6 +248,8 @@ for each byte b of the name:
 - 방의 패킷은 `join_room_res` 전에도, `leave_room_res` 뒤에도 오지 않는다. 그래서 `chat_noti`에 방 id가 없다.
 - 나가는 방법은 셋이다: `leave_room_req`, LOBBY 터널의 DISCONNECT, 연결 끊기. 어느 쪽이든 다른 멤버들에게 `room_member_noti{joined=false}`가 간다.
 - `room_member_noti`는 그것이 가리키는 멤버에게는 가지 않는다. 멤버 목록은 없다. `join_room_res`는 인원 수만 준다.
+- `room_list_res`는 모든 샤드에서 모은 순간 상태다. 도착할 때쯤 인원이 바뀌었을 수 있다.
+- 목록은 페이지로 나누지 않는다: 방 하나가 최대 12바이트라서 방 65,000개도 1 MiB 프레임에 들어간다.
 
 메시지 수준 오류:
 
@@ -283,6 +295,8 @@ client                                       server
     |<-- CONNECT  tunnel=11 sid=0.0.11.1 -------|   accepted; use this sid in later DATA
     |--- DATA chat.login_req{name} ------------>|
     |<-- DATA chat.login_res{0, player_id} -----|
+    |--- DATA chat.room_list_req{} ------------>|
+    |<-- DATA chat.room_list_res{0, rooms} -----|   (room_id, member_count) in room_id order
     |--- DATA chat.join_room_req{room_id} ----->|
     |<-- DATA chat.join_room_res{0, id, n} -----|   n members, the client included
                                                     room_member_noti{joined=true} to the others
@@ -363,6 +377,16 @@ CONNECT 수락, 14바이트:
 `chat.room_member_noti{player_id=1, name="alice", joined=true}`, 29바이트:
 ```
 00 00 00 19 | 03 | 0B | 00 00 00 00 00 0B 00 01 | 69 D8 3F 24 | 08 01 12 05 61 6C 69 63 65 18 01
+```
+
+`chat.room_list_req{}`, 18바이트:
+```
+00 00 00 0E | 03 | 0B | 00 00 00 00 00 0B 00 01 | AC F7 34 E2
+```
+
+`chat.room_list_res{error_code_=0, rooms=[{room_id=7, member_count=2}, {room_id=8, member_count=1}], max_members=300}`, 35바이트:
+```
+00 00 00 1F | 03 | 0B | 00 00 00 00 00 0B 00 01 | AA F7 31 BC | 08 00 12 04 08 07 10 02 12 04 08 08 10 01 18 AC 02
 ```
 
 NOOPREQ와 NOOPRES, 각 6바이트:

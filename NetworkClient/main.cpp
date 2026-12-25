@@ -75,7 +75,8 @@ int main(int argc, char* argv[])
     // from one thread.
     //
     // 모든 줄은 asio::post로 io 스레드에 넘긴다. 그래서 소켓은 항상 한 스레드에서만 건드린다.
-    std::cout << "type a message and press enter. '/join <room>' enters a room, '/leave' leaves it, 'quit' exits."
+    std::cout << "type a message and press enter. '/rooms' lists the rooms, '/join <room>' enters one, '/leave' "
+                 "leaves it, 'quit' exits."
               << std::endl;
     std::string line;
     while (console::read_line(line))
@@ -84,8 +85,8 @@ int main(int argc, char* argv[])
             break;
         if (line.empty())
             continue;
-        // /join <room> and /leave; any other line is chat
-        // /join <방>과 /leave. 그 밖의 줄은 채팅이다
+        // /rooms, /join <room> and /leave; any other line is chat
+        // /rooms, /join <방>, /leave. 그 밖의 줄은 채팅이다
         const std::string_view join_cmd = "/join ";
         if (line.compare(0, join_cmd.size(), join_cmd) == 0)
         {
@@ -102,6 +103,15 @@ int main(int argc, char* argv[])
                        [session, room_id]
                        {
                            session->join_room(room_id);
+                       });
+            continue;
+        }
+        if (line == "/rooms")
+        {
+            asio::post(io,
+                       [session]
+                       {
+                           session->list_rooms();
                        });
             continue;
         }

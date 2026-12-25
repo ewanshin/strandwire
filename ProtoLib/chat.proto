@@ -82,3 +82,29 @@ message room_member_noti
     required string name = 2;
     required bool joined = 3; // true = joined, false = left / true = 입장, false = 퇴장
 }
+
+// The rooms that exist now, from any logged-in session (in a room or not). A snapshot: counts may
+// change while the answer is on its way.
+//
+// 지금 있는 방 목록. 로그인한 세션이면 방 안에서든 밖에서든 보낼 수 있다. 순간 상태라서 답이 오는
+// 사이에 인원이 바뀔 수 있다.
+message room_list_req
+{
+}
+
+message room_info
+{
+    required int32 room_id = 1;
+    required int32 member_count = 2; // members who have joined, at least 1 / 입장한 멤버 수, 1 이상
+}
+
+message room_list_res
+{
+    required int32 error_code_ = 1;
+    // rooms with members, in room_id order
+    // 멤버가 있는 방, room_id 오름차순
+    repeated room_info rooms = 2;
+    // the size limit of one room (room_config.max_members)
+    // 방 하나의 정원 (room_config.max_members)
+    optional int32 max_members = 3;
+}

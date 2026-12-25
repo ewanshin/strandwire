@@ -143,6 +143,15 @@ bool shard::room_has(std::int32_t room_id, std::uint32_t session_id) const
     return it != owned_rooms_.end() && it->second.members.count(session_id) != 0;
 }
 
+std::vector<shard::room_count> shard::room_counts() const
+{
+    std::vector<room_count> out;
+    out.reserve(owned_rooms_.size());
+    for (const auto& [room_id, r] : owned_rooms_)
+        out.push_back({room_id, r.members.size()});
+    return out;
+}
+
 // Kept in session id order, which is connection order. Over loopback that writes the sockets of one
 // client process back to back, so the writes wake fewer client processes. In join order (random) the
 // server spent 82% instead of 71% of a core in the kernel at 1000 sessions, 1M msg/s, 1 thread.

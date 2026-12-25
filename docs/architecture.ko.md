@@ -34,9 +34,9 @@
   - Windows: CMake, 그리고 VS 솔루션 Debug와 Release.
   - Linux(WSL2): `ulimit -n 256`에서도.
   - macOS: 기본 한도(`kern.ipc.somaxconn` 128, `ulimit -n` 256)에서, 그리고 `smoke_test` 연속 20회.
-- 채팅방(2026-12-25, 새 메시지, 기존 바이트는 그대로): Windows와 Linux에서 검증했다. macOS는 아직이다.
+- 채팅방과 방 목록(2026-12-25, 새 메시지, 기존 바이트는 그대로): Windows와 Linux에서 검증했다. macOS는 아직이다.
   - Windows: CMake와 VS 솔루션의 Debug와 Release, 경고 0개, 테스트 4개. CMake Debug와 VS Release에서 `smoke_test`
-    50번 연속. `NetworkClient`의 `/join`, `/leave`와 방 5개에 세션 100개를 둔 `DummyClient`.
+    50번 연속. `NetworkClient`의 `/rooms`, `/join`, `/leave`와 방 5개에 세션 100개를 둔 `DummyClient`.
   - Linux(WSL2): `linux`와 `linux-release`, 테스트 4개. `smoke_test` 50번(Release)과 20번(Debug).
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
@@ -237,6 +237,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 
 - 접속하면 anycast로 LOBBY 터널을 열고, 서버의 sid를 받고, 자동으로 로그인한다.
 - 입력 한 줄 = 지금 방으로 가는 채팅 메시지 하나. `/join <방>`으로 방에 들어가고 `/leave`로 나간다.
+- `/rooms`는 방 목록을 한 줄로 보인다: `ROOMS [7: 2/300] [8: 1/300]`, 또는 `ROOMS none`.
   `quit`으로 끝낸다.
 - 입장과 퇴장 결과, 방의 멤버 알림은 로그 줄이다. 방 밖에서 채팅하면 `CHAT FAILED [NOT_IN_ROOM]`을 로그에 남긴다.
 - 3초마다 NOOP 하트비트를 보낸다.
@@ -285,7 +286,7 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 - sid 조립/분해/텍스트/파싱.
 - 공개된 FNV-1a 32비트 테스트 벡터 셋.
 - 골든 패킷 셋의 전체 바이트열: NOOP 하트비트, LOBBY anycast CONNECT, `chat.login_req`를 담은 DATA.
-- `docs/protocol.ko.md` 11절의 바이트 예시 14개와 8절의 msgid 값 10개(`test_documented_examples`).
+- `docs/protocol.ko.md` 11절의 바이트 예시 16개와 8절의 msgid 값 12개(`test_documented_examples`).
 - 디코드 거부: 짧은 터널 패킷, 터널 id ≥ 32, 헤더보다 짧은 것.
 - `read_frame`이 너무 큰 프레임을 거부하는 것.
 - 루프백 왕복.
@@ -329,10 +330,12 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 
 `test_rooms`: 4스레드, 상한 3, 클라이언트 다섯. 방 7과 8은 맡은 샤드가 다르다.
 
-- 로그인 전: `join_room_req`와 `leave_room_req` → `NOT_LOGGED_IN`.
+- 로그인 전: `join_room_req`, `leave_room_req`, `room_list_req` → `NOT_LOGGED_IN`.
+- 로그인 뒤 아직 방이 없으면: 빈 목록과 `max_members` 3.
 - `room_id` 0과 -5 → `INVALID_ROOM`. 방 밖의 퇴장과 채팅 → `NOT_IN_ROOM`. 두 번째 입장 → `ALREADY_IN_ROOM`.
 - 셋이 방 7에 인원 1, 2, 3으로 들어간다. 먼저 있던 멤버마다 `room_member_noti`를 받는다. 넷째 → `ROOM_FULL`.
 - 방 7의 채팅은 그 멤버 셋에게 닿고 방 8의 누구에게도 닿지 않는다. 반대도 같다.
+- 방 목록은 두 맡은 샤드를 모은다: `7:3 8:2`, 이 순서다. 마지막 멤버가 나가면 방 8은 목록에서 빠진다.
 - `leave_room_req`: 다른 멤버들이 `room_member_noti{joined=false}`를 받는다. 그 뒤 채팅은 남은 멤버에게만 닿는다.
 - 끊긴 연결은 방에서 나가고 자리를 비운다. 비었다가 다시 들어간 방의 인원은 1이다.
 - LOBBY 터널의 DISCONNECT는 방에서 나간다.
@@ -467,6 +470,9 @@ DATA에 FAILED로 응답 등.
   멤버가 있는 다른 샤드마다 한 번 post한다.
 - 퇴장: 세션의 샤드가 먼저 자기 목록에서 세션을 뺀다. 그래서 이후의 방 패킷은 세션에 닿지 않는다. 그다음 맡은
   샤드에 post한다. 맡은 샤드가 세션을 빼고 남은 멤버들에게 `room_member_noti`를 보낸다.
+- 방 목록: 세션의 샤드가 모든 샤드에 post한다. 각 샤드는 맡은 방의 (id, 인원)을 세션의 샤드로 되돌려 post한다.
+  모으는 상태는 그 샤드만 만지므로 락도 atomic도 필요 없다. 마지막 답이 목록을 정렬해 `room_list_res`를
+  보낸다. 그사이 세션이나 LOBBY 터널이 닫혔으면 보내지 않는다.
 - `close()`와 LOBBY 터널의 DISCONNECT도 같은 방식으로 나간다. 입장 중에 닫힌 세션은 맡은 샤드의 답이 돌아올 때
   빠진다.
 - 한 줄의 비용: 맡은 샤드로 post 하나(보낸 쪽 샤드면 없음), 멤버가 있는 다른 샤드마다 post 하나, 멤버마다 큐 넣기

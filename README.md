@@ -19,7 +19,8 @@ Design highlights
 **Concurrency**
 
 - One shard per worker thread: its own `io_context` and its own sessions. Session code needs no strand and no lock.
-- Chat rooms of up to 300. Each room is owned by one shard, which orders its joins, leaves and lines.
+- Chat rooms of up to 300, and a list of the rooms that exist. Each room is owned by one shard, which orders its
+  joins, leaves and lines.
 - A room's line is one post per shard that has members. Each shard queues the packet on its members and writes them
   in one flush. All recipients share one encoded buffer.
 - A session whose send queue would exceed 1 MiB (or 4096 frames) is closed, so a slow reader cannot grow server

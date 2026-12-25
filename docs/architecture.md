@@ -34,9 +34,11 @@ Latest tag `v1.0.0` (2026-12-22).
   - Windows: CMake, and the VS solution in Debug and Release.
   - Linux (WSL2): also with `ulimit -n 256`.
   - macOS: with the stock limits (`kern.ipc.somaxconn` 128, `ulimit -n` 256), and `smoke_test` 20 times in a row.
-- Chat rooms (2026-12-25, new messages, no change to existing bytes): verified on Windows and Linux; macOS not yet.
+- Chat rooms and the room list (2026-12-25, new messages, no change to existing bytes): verified on Windows and
+  Linux; macOS not yet.
   - Windows: CMake and the VS solution in Debug and Release, 0 warnings, all four tests. `smoke_test` 50 times in a
-    row on CMake Debug and VS Release. `NetworkClient` `/join`, `/leave` and `DummyClient` with 100 sessions in 5 rooms.
+    row on CMake Debug and VS Release. `NetworkClient` `/rooms`, `/join`, `/leave` and `DummyClient` with 100 sessions
+    in 5 rooms.
   - Linux (WSL2): `linux` and `linux-release`, all four tests. `smoke_test` 50 times (Release) and 20 times (Debug).
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
@@ -247,6 +249,7 @@ Usage: `NetworkClient <host> <port> <name>`.
 
 - On connect it opens the LOBBY tunnel by anycast, receives the server's sid, and logs in automatically.
 - One input line = one chat message, sent to the current room. `/join <room>` enters a room, `/leave` leaves it.
+- `/rooms` lists the rooms on one line: `ROOMS [7: 2/300] [8: 1/300]`, or `ROOMS none`.
   `quit` exits.
 - Join and leave results and the room's member notices are log lines. Chat outside a room logs
   `CHAT FAILED [NOT_IN_ROOM]`.
@@ -296,7 +299,7 @@ Checks:
 - sid assembly/decomposition/text/parsing.
 - Three published FNV-1a 32-bit test vectors.
 - Full byte strings of three golden packets: NOOP heartbeat, LOBBY anycast CONNECT, DATA carrying `chat.login_req`.
-- The 14 byte examples of `docs/protocol.md` section 11 and the 10 msgid values of section 8 (`test_documented_examples`).
+- The 16 byte examples of `docs/protocol.md` section 11 and the 12 msgid values of section 8 (`test_documented_examples`).
 - Decode rejection: short tunnel packet, tunnel id ≥ 32, shorter than the header.
 - `read_frame` rejecting an oversized frame.
 - Loopback round trip.
@@ -340,10 +343,12 @@ End-to-end test that starts a real server and connects over real TCP sockets. Ru
 
 `test_rooms`: 4 threads, a cap of 3, five clients. Rooms 7 and 8 have different owner shards.
 
-- Before login: `join_room_req` and `leave_room_req` → `NOT_LOGGED_IN`.
+- Before login: `join_room_req`, `leave_room_req` and `room_list_req` → `NOT_LOGGED_IN`.
+- After login, with no rooms yet: an empty list and `max_members` 3.
 - `room_id` 0 and -5 → `INVALID_ROOM`. Leave and chat outside a room → `NOT_IN_ROOM`. A second join → `ALREADY_IN_ROOM`.
 - Three join room 7 with counts 1, 2, 3; each earlier member gets `room_member_noti`. The fourth → `ROOM_FULL`.
 - A chat in room 7 reaches its three members and nobody in room 8, and the other way round.
+- The room list gathers both owner shards: `7:3 8:2`, in that order. Room 8 leaves the list with its last member.
 - `leave_room_req`: the others get `room_member_noti{joined=false}`; chat then reaches the rest only.
 - A closed connection leaves its room and frees its place. A room emptied and joined again counts 1.
 - DISCONNECT of the LOBBY tunnel leaves the room.
@@ -485,6 +490,9 @@ The protocol side (messages, errors, guarantees) is in `docs/protocol.md` sectio
   plain calls and posts it once to each other shard that has members.
 - Leave: the session's shard removes it from its local list first, so no later room packet reaches it, then posts to
   the owner. The owner removes it and sends `room_member_noti` to the rest.
+- Room list: the session's shard posts to every shard. Each posts the (id, count) of the rooms it owns back to the
+  session's shard. Only that shard touches the gather state, so it needs no lock and no atomic. The last answer
+  sorts the list and sends `room_list_res`, unless the session or its LOBBY tunnel closed in the meantime.
 - `close()` and DISCONNECT of the LOBBY tunnel leave the same way. A session that closes while joining is removed when
   the owner's answer comes back.
 - Cost of one line: one post to the owner (none if it is the sender's shard), one post per other shard with members,

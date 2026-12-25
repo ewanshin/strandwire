@@ -1,6 +1,7 @@
 #include "NetworkClient/client_session.h"
 
 #include <iostream>
+#include <string>
 #include <system_error>
 
 #include "NetworkClient/client_log.h"
@@ -35,6 +36,7 @@ client_session::client_session(asio::io_context& io, std::string name)
     lobby_.regist(&client_session::on_join_room_res);
     lobby_.regist(&client_session::on_leave_room_res);
     lobby_.regist(&client_session::on_room_member_noti);
+    lobby_.regist(&client_session::on_room_list_res);
 }
 
 // Launches the connection coroutine. Everything after this runs on the io_context thread; the
@@ -53,8 +55,8 @@ void client_session::start(std::string host, std::uint16_t port)
         asio::detached);
 }
 
-// The three console commands below are called on the io_context thread via asio::post from main().
-// 아래 콘솔 명령 셋은 main()에서 asio::post를 거쳐 io_context 스레드에서 호출된다.
+// The console commands below are called on the io_context thread via asio::post from main().
+// 아래 콘솔 명령들은 main()에서 asio::post를 거쳐 io_context 스레드에서 호출된다.
 
 void client_session::join_room(std::int32_t room_id)
 {
@@ -70,6 +72,13 @@ void client_session::leave_room()
     if (!socket_.is_open())
         return;
     send_message(chat::leave_room_req());
+}
+
+void client_session::list_rooms()
+{
+    if (!socket_.is_open())
+        return;
+    send_message(chat::room_list_req());
 }
 
 // One console line -> one chat_req. Called on the io_context thread via asio::post from main().
@@ -311,4 +320,20 @@ void client_session::on_leave_room_res(const chat::leave_room_res& res)
 void client_session::on_room_member_noti(const chat::room_member_noti& noti)
 {
     client_log.info("ROOM [", noti.name(), "] ", noti.joined() ? "joined" : "left");
+}
+
+// One line, e.g. "ROOMS [7: 2/300] [8: 1/300]", or "ROOMS none".
+// 한 줄. 예: "ROOMS [7: 2/300] [8: 1/300]", 또는 "ROOMS none".
+void client_session::on_room_list_res(const chat::room_list_res& res)
+{
+    if (res.error_code_() != nserror::SUCCESS)
+    {
+        client_log.warn("ROOMS FAILED [", error_name(res.error_code_()), "]");
+        return;
+    }
+    std::string text = res.rooms().empty() ? " none" : "";
+    for (const chat::room_info& r : res.rooms())
+        text += " [" + std::to_string(r.room_id()) + ": " + std::to_string(r.member_count()) + "/" +
+                std::to_string(res.max_members()) + "]";
+    client_log.info("ROOMS", text);
 }
