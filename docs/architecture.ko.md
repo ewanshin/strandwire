@@ -613,7 +613,13 @@ ctest --preset windows-msvc -R smoke_test --output-on-failure  # one
 - Windows 콘솔에 한국어 입력(`console::read_line`): 사용자가 확인(2026-09-19).
 - Windows 서버에서 ESC(`console::key_watcher`): 사용자가 확인(2026-09-19).
   ESC → 세션 종료 → `server stopped` → 종료 코드 0.
-- `common/console.h`의 POSIX 경로(termios, poll 기반 ESC 감시)는 Linux와 macOS에서 컴파일만 했다.
+- `common/console.h`의 POSIX 경로(termios, poll 기반 ESC 감시)를 Linux(WSL2, 2026-12-25)에서 가상 터미널로
+  확인했다:
+  - ESC 하나면 서버가 종료 코드 0으로 멈추고 `ESC pressed: stopping`을 남긴다.
+  - 화살표 키(`ESC [ A`), F1(`ESC O P`), 문자로는 멈추지 않는다.
+  - 종료 뒤 터미널에 `icanon`과 `echo`가 돌아온다.
+  - stdin이 파이프이면 감시가 꺼지고(안내 없음), SIGTERM으로는 코드 0으로 끝난다.
+- macOS에서는 그 경로를 컴파일만 했다.
   실제 키 입력으로는 써 보지 않았다. 자동 실행은 stdin이 콘솔이 아니라서 비활성 상태로 남는다.
 
 ## 변경 절차

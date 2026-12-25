@@ -632,7 +632,13 @@ Not covered by the automated tests, because their stdin is not a console.
 - Typing Korean into the Windows console (`console::read_line`): confirmed by the user (2026-09-19).
 - ESC on the Windows server (`console::key_watcher`): confirmed by the user (2026-09-19).
   ESC → sessions closed → `server stopped` → exit code 0.
-- The POSIX path of `common/console.h` (termios, poll-based ESC watcher) has only been compiled on Linux and macOS.
+- The POSIX path of `common/console.h` (termios, poll-based ESC watcher) on Linux (WSL2, 2026-12-25), driven
+  through a pseudo-terminal:
+  - A lone ESC stops the server with exit code 0 and logs `ESC pressed: stopping`.
+  - Arrow keys (`ESC [ A`), F1 (`ESC O P`) and letters do not stop it.
+  - After exit the terminal has `icanon` and `echo` again.
+  - With stdin a pipe the watcher is inactive (no prompt), and SIGTERM still exits with 0.
+- On macOS that path has only been compiled.
   It has not been exercised with real key presses; automated runs have a non-console stdin, so it stays inactive.
 
 ## Change procedures
