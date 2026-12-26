@@ -1,18 +1,38 @@
 #!/bin/bash
 # Build the branch that goes to the public repository: the commits of `work` with their English
-# commit messages and without CLAUDE.md and wirecore/CLAUDE.md. The private repository keeps Korean
-# messages; the English text of each commit is a git note under refs/notes/en
-# (git notes --ref=en add -m "..." <commit>). A commit without a note stops the script. Both files are
-# private working rules, so they are removed from every commit. Run from the repository root in git
-# bash; then
+# commit messages and without CLAUDE.md, wirecore/CLAUDE.md and tools/private_names.txt. The private
+# repository keeps Korean messages; the English text of each commit is a git note under refs/notes/en
+# (git notes --ref=en add -m "..." <commit>). A commit without a note stops the script. The three files
+# are private (working rules and the list of private names), so they are removed from every commit.
+# A new public commit whose message matches a pattern of tools/private_names.txt also stops the script.
+# Run from the repository root in git bash; then
 #   git push --force public public-en:master
 #
-# 공개 저장소에 올릴 브랜치를 만든다: `work`의 커밋에 영어 커밋 메시지를 붙이고 CLAUDE.md와
-# wirecore/CLAUDE.md를 뺀 것. 사설 저장소는 한국어 메시지를 유지하고, 각 커밋의 영어 메시지는
-# refs/notes/en 아래의 git note다(git notes --ref=en add -m "..." <commit>). 노트가 없는 커밋이 있으면
-# 멈춘다. 두 파일은 사설 작업 규칙이라 모든 커밋에서 제거한다. 저장소 루트에서 git bash로 실행한 뒤
+# 공개 저장소에 올릴 브랜치를 만든다: `work`의 커밋에 영어 커밋 메시지를 붙이고 CLAUDE.md,
+# wirecore/CLAUDE.md, tools/private_names.txt를 뺀 것. 사설 저장소는 한국어 메시지를 유지하고, 각 커밋의
+# 영어 메시지는 refs/notes/en 아래의 git note다(git notes --ref=en add -m "..." <commit>). 노트가 없는
+# 커밋이 있으면 멈춘다. 세 파일은 사설 자료(작업 규칙과 비공개 이름 목록)라 모든 커밋에서 제거한다.
+# 새로 공개하는 커밋의 메시지가 tools/private_names.txt의 패턴에 걸려도 멈춘다.
+# 저장소 루트에서 git bash로 실행한 뒤
 #   git push --force public public-en:master
 set -e
+
+# The patterns live in their own file because this script is published.
+#
+# 이 스크립트는 공개되므로 패턴은 별도 파일에 둔다.
+names=tools/private_names.txt
+if [ ! -f "$names" ]; then
+    echo "$names is missing: cannot check the public commit messages"
+    exit 1
+fi
+# Drop comments and blank lines. An empty pattern list would let everything pass.
+#
+# 주석과 빈 줄은 버린다. 패턴 목록이 비면 모든 메시지가 통과한다.
+patterns=$(tr -d '\r' < "$names" | grep -vE '^[[:space:]]*(#|$)' || true)
+if [ -z "$patterns" ]; then
+    echo "$names has no patterns"
+    exit 1
+fi
 
 missing=$(git rev-list work | while read c; do git notes --ref=en show "$c" > /dev/null 2>&1 || echo "$c"; done)
 if [ -n "$missing" ]; then
@@ -24,11 +44,34 @@ fi
 git branch -f public-en work
 FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f \
     --msg-filter 'git notes --ref=en show "$GIT_COMMIT" 2>/dev/null || cat' \
-    --index-filter 'git rm -q --cached --ignore-unmatch CLAUDE.md wirecore/CLAUDE.md' \
+    --index-filter 'git rm -q --cached --ignore-unmatch CLAUDE.md wirecore/CLAUDE.md tools/private_names.txt' \
     public-en > /dev/null
-if git ls-tree -r --name-only public-en | grep -qxE '(wirecore/)?CLAUDE\.md'; then
-    echo "CLAUDE.md or wirecore/CLAUDE.md is still in public-en"
+if git ls-tree -r --name-only public-en | grep -qxE '(wirecore/)?CLAUDE\.md|tools/private_names\.txt'; then
+    echo "CLAUDE.md, wirecore/CLAUDE.md or tools/private_names.txt is still in public-en"
     exit 1
 fi
-echo "public-en is ready (English messages, no CLAUDE.md, no wirecore/CLAUDE.md):"
+
+# A commit that only touches a removed file stays as an empty commit and keeps its message, so the
+# messages are checked. Commits already on public/master are public; without that ref, check them all.
+#
+# 제거되는 파일만 바꾼 커밋은 빈 커밋으로 남고 메시지가 유지된다. 그래서 메시지를 검사한다.
+# public/master에 있는 커밋은 이미 공개됐다. 그 ref가 없으면 전부 검사한다.
+range=public-en
+if git rev-parse -q --verify public/master > /dev/null; then
+    range=public/master..public-en
+fi
+leaked=0
+for c in $(git rev-list "$range"); do
+    word=$(git log -1 --format=%B "$c" | grep -i -o -E -f <(printf '%s\n' "$patterns") | head -n 1)
+    if [ -n "$word" ]; then
+        git log -1 --format='private name in the message of %h %s' "$c"
+        echo "  matched: $word"
+        leaked=1
+    fi
+done
+if [ "$leaked" -ne 0 ]; then
+    echo "do not push public-en: fix the English notes and run this script again"
+    exit 1
+fi
+echo "public-en is ready (English messages, no CLAUDE.md, no wirecore/CLAUDE.md, no tools/private_names.txt):"
 git log --oneline -3 public-en
