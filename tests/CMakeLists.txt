@@ -33,6 +33,7 @@ foreach(_pair IN ITEMS
     "LogLib=LogLib/LogLib.vcxproj"
     "ServerLib=ServerLib/ServerLib.vcxproj"
     "ChatLib=ChatLib/ChatLib.vcxproj"
+    "ChatServer=ChatServer/ChatServer.vcxproj"
     "NetworkServer=NetworkServer/NetworkServer.vcxproj"
     "NetworkClient=NetworkClient/NetworkClient.vcxproj"
     "DummyClient=DummyClient/DummyClient.vcxproj"

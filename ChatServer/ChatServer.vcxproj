@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{F9854AD4-D374-4570-AD01-FF5D17ED680B}</ProjectGuid>
+    <RootNamespace>ChatServer</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="..\strandwire.config.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="..\strandwire.props" />
+  </ImportGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ChatLib\ChatLib.vcxproj">
+      <Project>{3040E204-27CC-4329-9885-8492DD449152}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\ProtoLib\ProtoLib.vcxproj">
+      <Project>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\backend\wirecore_backend.vcxproj">
+      <Project>{5E0C8B3A-91D4-4F27-B6A8-3C7D1E94A052}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\app\wirecore_app.vcxproj">
+      <Project>{3F6B2D84-7A19-4C5E-8D32-B0E4C9A71F56}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\link\wirecore_link.vcxproj">
+      <Project>{424912FD-59E0-4D40-A6A6-12AE612C592C}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\logging\wirecore_logging.vcxproj">
+      <Project>{514954BF-E047-4AD8-984C-0732ADA25F86}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\proto\wirecore_proto.vcxproj">
+      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

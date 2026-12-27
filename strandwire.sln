@@ -11,6 +11,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ServerLib", "ServerLib\Serv
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ChatLib", "ChatLib\ChatLib.vcxproj", "{3040E204-27CC-4329-9885-8492DD449152}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ChatServer", "ChatServer\ChatServer.vcxproj", "{F9854AD4-D374-4570-AD01-FF5D17ED680B}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "NetworkServer", "NetworkServer\NetworkServer.vcxproj", "{A24157F2-AB41-4489-80E0-F6B0871F52FA}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "NetworkClient", "NetworkClient\NetworkClient.vcxproj", "{BA7BC249-B7BC-45DE-874D-80B0AB699A3E}"
@@ -67,6 +69,10 @@ Global
 		{3040E204-27CC-4329-9885-8492DD449152}.Debug|x64.Build.0 = Debug|x64
 		{3040E204-27CC-4329-9885-8492DD449152}.Release|x64.ActiveCfg = Release|x64
 		{3040E204-27CC-4329-9885-8492DD449152}.Release|x64.Build.0 = Release|x64
+		{F9854AD4-D374-4570-AD01-FF5D17ED680B}.Debug|x64.ActiveCfg = Debug|x64
+		{F9854AD4-D374-4570-AD01-FF5D17ED680B}.Debug|x64.Build.0 = Debug|x64
+		{F9854AD4-D374-4570-AD01-FF5D17ED680B}.Release|x64.ActiveCfg = Release|x64
+		{F9854AD4-D374-4570-AD01-FF5D17ED680B}.Release|x64.Build.0 = Release|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Debug|x64.ActiveCfg = Debug|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Debug|x64.Build.0 = Debug|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Release|x64.ActiveCfg = Release|x64

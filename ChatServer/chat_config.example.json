@@ -1,0 +1,20 @@
+{
+  "log": {
+    "level": "info",
+    "dir": "",
+    "console": true
+  },
+  "link": {
+    "ping_interval_ms": 1000,
+    "dead_after_ms": 5000,
+    "sndhwm": 10000,
+    "io_threads": 1
+  },
+  "bind_port": 19200,
+  "session_timeout_ms": 15000,
+  "threads": 4,
+  "room": {
+    "max_members": 300
+  },
+  "linger_ms": 30000
+}
