@@ -110,7 +110,8 @@ public:
     // CONNECT LOBBY(anycast)와 그 답. 바인딩된 sid를 돌려준다.
     std::uint64_t open()
     {
-        send_frame(wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, 0));
+        const std::uint64_t anycast = wirecore::lpn::sid{0, 0, LOBBY, 0}.value();
+        send_frame(wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, anycast));
         const wirecore::lpn::frame f = read_tunnel_frame(ARRIVE);
         LOBBY_CHECK(f.type == wirecore::lpn::packet_type::connect);
         sid_ = f.server_sid;

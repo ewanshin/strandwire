@@ -26,6 +26,21 @@ target_link_libraries(chat_test PRIVATE ChatLib wirecore::gateway wirecore::test
 add_test(NAME chat_test COMMAND chat_test)
 set_tests_properties(chat_test PROPERTIES TIMEOUT 120)
 
+# One LOBBY contract run against the single server and against gateway + ChatServer. Each host is its own executable:
+# ServerLib and wirecore's logging cannot share a translation unit.
+#
+# LOBBY 계약 하나를 단일 서버와 gateway + ChatServer에 돌린다. host마다 실행 파일이 따로다. ServerLib과 wirecore의
+# logging은 번역 단위 하나를 함께 쓸 수 없다.
+add_executable(contract_single_test contract/lobby_scenarios.cpp contract/single_host.cpp)
+target_link_libraries(contract_single_test PRIVATE ServerLib wirecore::lpn wirecore::testing)
+add_test(NAME contract_single_test COMMAND contract_single_test)
+set_tests_properties(contract_single_test PROPERTIES TIMEOUT 120)
+
+add_executable(contract_gateway_test contract/lobby_scenarios.cpp contract/gateway_host.cpp)
+target_link_libraries(contract_gateway_test PRIVATE ChatLib wirecore::gateway wirecore::testing)
+add_test(NAME contract_gateway_test COMMAND contract_gateway_test)
+set_tests_properties(contract_gateway_test PROPERTIES TIMEOUT 120)
+
 # The Visual Studio solution (strandwire.sln) is maintained by hand next to these CMake
 # targets. This test fails when a vcxproj and its CMake target list different sources.
 set(_vs_sync_manifest "")
@@ -41,7 +56,9 @@ foreach(_pair IN ITEMS
     "smoke_test=tests/smoke_test.vcxproj"
     "app_test=tests/app_test.vcxproj"
     "dummy_client_test=tests/dummy_client_test.vcxproj"
-    "chat_test=tests/chat_test.vcxproj")
+    "chat_test=tests/chat_test.vcxproj"
+    "contract_single_test=tests/contract_single_test.vcxproj"
+    "contract_gateway_test=tests/contract_gateway_test.vcxproj")
   string(REPLACE "=" ";" _parts "${_pair}")
   list(GET _parts 0 _tgt)
   list(GET _parts 1 _proj)
