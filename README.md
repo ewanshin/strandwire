@@ -93,7 +93,7 @@ Build
 ---
 
 ```
-git submodule update --init
+git submodule update --init --recursive
 cmake --preset windows-msvc    # or linux / macos
 cmake --build --preset windows-msvc
 ctest --preset windows-msvc
@@ -105,9 +105,10 @@ ctest --preset windows-msvc
 Visual Studio (Windows)
 ---
 
-1. On a new PC, install protobuf once:
+1. On a new PC, build protobuf and libzmq once:
    ```
-   powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1
+   powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_protobuf.ps1
+   powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_zmq.ps1
    ```
 2. Open `strandwire.sln` in VS 2022 or later.
 

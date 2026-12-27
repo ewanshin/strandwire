@@ -91,7 +91,7 @@ Windows, Linux, macOS에서 동작한다.
 ---
 
 ```
-git submodule update --init
+git submodule update --init --recursive
 cmake --preset windows-msvc    # linux / macos
 cmake --build --preset windows-msvc
 ctest --preset windows-msvc
@@ -103,9 +103,10 @@ ctest --preset windows-msvc
 Visual Studio (Windows)
 ---
 
-1. 새 PC에서는 protobuf를 먼저 한 번 설치한다.
+1. 새 PC에서는 protobuf와 libzmq를 먼저 한 번 빌드한다.
    ```
-   powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1
+   powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_protobuf.ps1
+   powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_zmq.ps1
    ```
 2. `strandwire.sln`을 VS 2022 이상에서 연다.
 
