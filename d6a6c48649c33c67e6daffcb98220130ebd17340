@@ -1,0 +1,9 @@
+단일 서버와 gateway 짝에 LOBBY 계약 하나를 돌림
+
+- tests/contract/의 시나리오가 docs/protocol.md 8절을 확인한다: 답 표, 방 규칙과 순서 보장, 메시지 수준의 오류,
+  linger 안의 LOBBY 터널 다시 열기.
+- contract_single_test는 ServerLib을, contract_gateway_test는 gateway_server + ChatServer의 뒷단을 띄운다.
+  둘 다 같은 시나리오를 돌린다.
+- lobby_client가 sid 0 대신 LOBBY anycast sid(0.0.11.0)로 CONNECT한다. 단일 서버는 sid 0을 거부한다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
