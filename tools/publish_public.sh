@@ -5,16 +5,18 @@
 # (git notes --ref=en add -m "..." <commit>). A commit without a note stops the script. The three files
 # are private (working rules and the list of private names), so they are removed from every commit.
 # A new public commit whose message matches a pattern of tools/private_names.txt also stops the script.
-# Run from the repository root in git bash; then
-#   git push --force public public-en:master
+# An invalid pattern in that file stops the script before anything is rewritten.
+# Run from the repository root in git bash. Then check that public/master is an ancestor of public-en, and
+#   git push public public-en:master
 #
 # 공개 저장소에 올릴 브랜치를 만든다: `work`의 커밋에 영어 커밋 메시지를 붙이고 CLAUDE.md,
 # wirecore/CLAUDE.md, tools/private_names.txt를 뺀 것. 사설 저장소는 한국어 메시지를 유지하고, 각 커밋의
 # 영어 메시지는 refs/notes/en 아래의 git note다(git notes --ref=en add -m "..." <commit>). 노트가 없는
 # 커밋이 있으면 멈춘다. 세 파일은 사설 자료(작업 규칙과 비공개 이름 목록)라 모든 커밋에서 제거한다.
 # 새로 공개하는 커밋의 메시지가 tools/private_names.txt의 패턴에 걸려도 멈춘다.
-# 저장소 루트에서 git bash로 실행한 뒤
-#   git push --force public public-en:master
+# 그 파일에 잘못된 패턴이 있으면 아무것도 다시 쓰기 전에 멈춘다.
+# 저장소 루트에서 git bash로 실행한다. 그다음 public/master가 public-en의 조상인지 확인하고
+#   git push public public-en:master
 set -e
 
 # The patterns live in their own file because this script is published.
@@ -33,6 +35,19 @@ if [ -z "$patterns" ]; then
     echo "$names has no patterns"
     exit 1
 fi
+# grep exits 2 on a pattern it cannot compile. The message check below reads grep through a pipe, which
+# hides that status, so one bad pattern would let every message pass. Check each pattern on its own.
+#
+# grep은 컴파일할 수 없는 패턴에 2로 끝난다. 아래의 메시지 검사는 grep을 파이프로 읽어 그 상태가 가려지므로,
+# 잘못된 패턴 하나가 모든 메시지를 통과시킨다. 패턴을 하나씩 검사한다.
+while IFS= read -r p; do
+    status=0
+    grep -E -e "$p" < /dev/null || status=$?
+    if [ "$status" -ge 2 ]; then
+        echo "$names has an invalid pattern: $p"
+        exit 1
+    fi
+done <<< "$patterns"
 
 missing=$(git rev-list work | while read c; do git notes --ref=en show "$c" > /dev/null 2>&1 || echo "$c"; done)
 if [ -n "$missing" ]; then
