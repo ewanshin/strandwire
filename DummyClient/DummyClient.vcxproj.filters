@@ -10,9 +10,11 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="client_options.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="dummy_session.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="client_options.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="dummy_session.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="client_log.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>

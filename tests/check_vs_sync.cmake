@@ -25,6 +25,9 @@ foreach(tgt IN LISTS VS_SYNC_TARGETS)
   set(vs_sources "")
   foreach(m IN LISTS matches)
     string(REGEX REPLACE "<${tag} Include=\"([^\"]+)\"" "\\1" f "${m}")
+    # A source outside the project folder is written ..\dir\file in a vcxproj and ../dir/file in CMake.
+    # 프로젝트 폴더 밖의 소스는 vcxproj에는 ..\dir\file로, CMake에는 ../dir/file로 쓴다.
+    string(REPLACE "\\" "/" f "${f}")
     list(APPEND vs_sources "${f}")
   endforeach()
 

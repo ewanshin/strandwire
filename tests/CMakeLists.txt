@@ -12,6 +12,13 @@ target_link_libraries(app_test PRIVATE ServerLib)
 add_test(NAME app_test COMMAND app_test)
 set_tests_properties(app_test PROPERTIES TIMEOUT 60)
 
+# Builds DummyClient's option and payload code straight into the test: it is not a library.
+# DummyClient의 옵션과 페이로드 코드를 테스트에 바로 빌드한다. 라이브러리가 아니다.
+add_executable(dummy_client_test dummy_client_test.cpp ../DummyClient/client_options.cpp)
+target_include_directories(dummy_client_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(dummy_client_test PRIVATE wirecore::common wirecore::lpn wirecore::testing)
+add_test(NAME dummy_client_test COMMAND dummy_client_test)
+
 # The Visual Studio solution (strandwire.sln) is maintained by hand next to these CMake
 # targets. This test fails when a vcxproj and its CMake target list different sources.
 set(_vs_sync_manifest "")
@@ -23,7 +30,8 @@ foreach(_pair IN ITEMS
     "DummyClient=DummyClient/DummyClient.vcxproj"
     "wire_test=tests/wire_test.vcxproj"
     "smoke_test=tests/smoke_test.vcxproj"
-    "app_test=tests/app_test.vcxproj")
+    "app_test=tests/app_test.vcxproj"
+    "dummy_client_test=tests/dummy_client_test.vcxproj")
   string(REPLACE "=" ";" _parts "${_pair}")
   list(GET _parts 0 _tgt)
   list(GET _parts 1 _proj)

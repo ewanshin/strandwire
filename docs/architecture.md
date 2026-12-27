@@ -88,7 +88,7 @@ There are 9 projects (build targets). Other folders and files:
 
 ## Projects
 
-One folder = one CMake target = one vcxproj, all with the same name. The exception is `tests/` (three executables).
+One folder = one CMake target = one vcxproj, all with the same name. The exception is `tests/` (four executables).
 
 | Project | Kind | Folder | Depends on | Summary |
 |---|---|---|---|---|
@@ -96,11 +96,12 @@ One folder = one CMake target = one vcxproj, all with the same name. The excepti
 | `ProtoLib` | static lib | `ProtoLib/` | protobuf | `.proto` files and generated code |
 | `ServerLib` | static lib | `ServerLib/` | common, ProtoLib, LogLib | All server logic |
 | `NetworkServer` | executable | `NetworkServer/` | ServerLib | Thin server executable |
-| `NetworkClient` | executable | `NetworkClient/` | common, ProtoLib | Interactive console chat client |
-| `DummyClient` | executable | `DummyClient/` | common, ProtoLib | Load-test client |
+| `NetworkClient` | executable | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | Interactive console chat client |
+| `DummyClient` | executable | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | Load-test client |
 | `wire_test` | test | `tests/` | common, ProtoLib | Byte-level wire format test |
 | `smoke_test` | test | `tests/` | ServerLib | In-process end-to-end server test |
 | `app_test` | test | `tests/` | ServerLib | Config loading and start-up phases |
+| `dummy_client_test` | test | `tests/` | wirecore (common, lpn, testing) | DummyClient options, echo payload, rooms |
 
 ### LogLib
 
@@ -275,7 +276,12 @@ server's threading or send path, verify with this.
 - Each chat line ends with `#<seq>`. When the session receives its own line back (`chat_noti` with its name and a
   pending `<seq>`), the round trip is one latency sample. The wire does not change.
 - Options: `--ip --port --session --duration --interval-ms` (default 1000) `--first-index` (default 1001)
-  `--rooms` (default 10) `--chats-per-room` (default 10).
+  `--rooms` (default 10) `--chats-per-room` (default 10) `--room-size` (default 0) `--mode chat|echo|idle`
+  (default chat) `--window` (default 1) `--payload-bytes` (default 32) `--bind-ip` `--log-level` `--log-dir`.
+- `--room-size N` with N > 0: each session joins room `(<n> - first-index) / N + 1` once and keeps chatting there.
+  `--rooms` and `--chats-per-room` are ignored.
+- `--mode echo` sends stamped DATA instead of chat and `--mode idle` only heartbeats. They need a server that
+  echoes DATA, such as wirecore's `EchoServer` behind `GatewayServer` (`tools/bench_gateway.sh`).
 - `--rooms 0` chats without joining, for the servers under `bench/`, which have no rooms. NetworkServer answers
   it with `NOT_IN_ROOM`. `--chats-per-room 0` never leaves the first room.
 - `--first-index` is the first `<n>` of `UserName<n>`. Several processes against one server need disjoint ranges.
@@ -617,9 +623,9 @@ Every object that has a lifecycle uses these names, always in pairs:
 
 ## Tests
 
-Four are registered with CTest.
+Five are registered with CTest.
 
-- `wire_test`, `smoke_test`, `app_test` - executables; see "Projects".
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test` - executables; see "Projects".
 - `check_vs_sync` - a CMake script (`tests/check_vs_sync.cmake`) that checks the vcxproj and CMake source lists
   match. Not visible in the VS solution.
 

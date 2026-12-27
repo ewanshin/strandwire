@@ -7,12 +7,14 @@
 #include <system_error>
 
 #include "DummyClient/client_log.h"
-#include "common/error_text.h"
-#include "common/lpn/frame_io.h"
-#include "common/lpn/msgid.h"
-#include "common/lpn/sid.h"
-#include "common/lpn/wire.h"
 #include "error_code.pb.h"
+#include "wirecore/common/error_text.h"
+#include "wirecore/lpn/frame_io.h"
+#include "wirecore/lpn/msgid.h"
+#include "wirecore/lpn/sid.h"
+#include "wirecore/lpn/wire.h"
+
+using namespace wirecore;
 
 namespace
 {
@@ -46,23 +48,40 @@ int random_room(int rooms, int previous)
     }
 }
 
+// The stamp of echo payloads. steady_clock is one clock for every process of a machine.
+// echo 페이로드의 시각. steady_clock은 같은 기계의 모든 프로세스에 하나의 시계다.
+std::uint64_t now_ns()
+{
+    const auto since = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(since).count());
+}
+
 } // namespace
 
 // index becomes the player name "UserName<index>"; main() numbers sessions from --first-index (1001).
 // index는 플레이어 이름 "UserName<index>"가 된다. main()은 세션에 --first-index(1001)부터 번호를 매긴다.
-dummy_session::dummy_session(asio::io_context& io, int index, std::chrono::milliseconds interval, int rooms,
-                             int chats_per_room)
+dummy_session::dummy_session(asio::io_context& io, int index, const client_options& options)
     : io_(io),
       socket_(io),
       chat_timer_(io),
       heartbeat_timer_(io),
       reply_timer_(io),
       index_(index),
-      interval_(interval),
-      rooms_(rooms),
-      chats_per_room_(chats_per_room),
+      interval_(options.interval_ms),
+      rooms_(options.rooms),
+      chats_per_room_(options.chats_per_room),
+      fixed_room_(options.room_size > 0 ? room_of(index, options.first_index, options.room_size) : 0),
+      mode_(options.mode),
+      window_(options.window),
+      payload_bytes_(static_cast<std::size_t>(options.payload_bytes)),
       name_("UserName" + std::to_string(index))
 {
+    if (!options.bind_ip.empty())
+    {
+        // the parser already validated it
+        // 파서가 이미 검증했다
+        bind_address_ = asio::ip::make_address(options.bind_ip);
+    }
     lobby_.regist(&dummy_session::on_login_res);
     lobby_.regist(&dummy_session::on_chat_res);
     lobby_.regist(&dummy_session::on_chat_noti);
@@ -91,6 +110,11 @@ asio::awaitable<void> dummy_session::run(asio::ip::tcp::endpoint target)
 {
     try
     {
+        if (bind_address_)
+        {
+            socket_.open(target.protocol());
+            socket_.bind(asio::ip::tcp::endpoint(*bind_address_, 0));
+        }
         co_await socket_.async_connect(target, asio::use_awaitable);
         asio::co_spawn(
             io_,
@@ -112,7 +136,7 @@ asio::awaitable<void> dummy_session::run(asio::ip::tcp::endpoint target)
     catch (const std::system_error& e)
     {
         if (e.code() != asio::error::operation_aborted)
-            client_log.error("[", name_, "] disconnected: ", netsys::describe(e.code()));
+            client_log.error("[", name_, "] disconnected: ", describe(e.code()));
     }
     catch (const std::exception& e)
     {
@@ -136,13 +160,14 @@ asio::awaitable<void> dummy_session::room_loop()
         chat_timer_.expires_after(random_delay(interval_));
         co_await chat_timer_.async_wait(asio::use_awaitable);
         int room = 0;
+        const bool uses_rooms = fixed_room_ > 0 || rooms_ > 0;
         while (socket_.is_open())
         {
-            // rooms 0: no join, for the servers under bench/ that have no rooms
-            // rooms 0: 입장하지 않는다. 방이 없는 bench/의 서버들을 위한 것이다
-            if (rooms_ > 0)
+            // rooms 0 without room_size: no join, for servers that have no rooms
+            // room_size 없는 rooms 0: 입장하지 않는다. 방이 없는 서버를 위한 것이다
+            if (uses_rooms)
             {
-                room = random_room(rooms_, room);
+                room = fixed_room_ > 0 ? fixed_room_ : random_room(rooms_, room);
                 chat::join_room_req join;
                 join.set_room_id(room);
                 if (!co_await request(join))
@@ -154,9 +179,12 @@ asio::awaitable<void> dummy_session::room_loop()
             }
             if (reply_error_ == nserror::SUCCESS)
             {
-                if (rooms_ > 0)
+                if (uses_rooms)
                     ++rooms_joined_;
-                for (int line = 0; rooms_ == 0 || chats_per_room_ == 0 || line < chats_per_room_; ++line)
+                // a fixed room, no rooms and chats_per_room 0 never leave
+                // 고정 방, 방 없음, chats_per_room 0은 나가지 않는다
+                const bool stays = !uses_rooms || fixed_room_ > 0 || chats_per_room_ == 0;
+                for (int line = 0; stays || line < chats_per_room_; ++line)
                 {
                     chat::chat_req req;
                     const std::uint32_t seq = next_seq_++;
@@ -249,13 +277,21 @@ void dummy_session::on_frame(const lpn::frame& f)
     case lpn::packet_type::connect:
     {
         lobby_sid_ = f.server_sid;
+        if (mode_ != client_mode::chat)
+        {
+            on_open();
+            break;
+        }
         chat::login_req req;
         req.set_name(name_);
         send_message(req);
         break;
     }
     case lpn::packet_type::data:
-        lobby_.dispatch(*this, f.payload);
+        if (mode_ == client_mode::chat)
+            lobby_.dispatch(*this, f.payload);
+        else
+            on_payload(f.payload);
         break;
     case lpn::packet_type::shift:
         lobby_sid_ = f.server_sid;
@@ -267,6 +303,99 @@ void dummy_session::on_frame(const lpn::frame& f)
         break;
     default:
         break;
+    }
+}
+
+// The first CONNECT answer starts the load: echo fills its window or starts the open loop; idle sends nothing.
+// 첫 CONNECT 답이 부하를 시작한다: echo는 창을 채우거나 open-loop를 시작하고, idle은 아무것도 보내지 않는다.
+void dummy_session::on_open()
+{
+    if (opened_)
+    {
+        return;
+    }
+    opened_ = true;
+    if (mode_ != client_mode::echo)
+    {
+        return;
+    }
+    if (window_ == 0)
+    {
+        asio::co_spawn(
+            io_,
+            [self = shared_from_this()]
+            {
+                return self->send_loop();
+            },
+            asio::detached);
+        return;
+    }
+    for (int i = 0; i < window_; ++i)
+    {
+        send_payload();
+    }
+}
+
+// Open loop: one payload every interval whether or not earlier ones came back.
+// open-loop: 앞의 것이 돌아왔는지와 상관없이 주기마다 페이로드 하나를 보낸다.
+asio::awaitable<void> dummy_session::send_loop()
+{
+    try
+    {
+        chat_timer_.expires_after(random_delay(interval_));
+        co_await chat_timer_.async_wait(asio::use_awaitable);
+        while (socket_.is_open())
+        {
+            send_payload();
+            // From the previous expiry, not from now: wake-up and write time must not lower the offered rate. A late
+            // timer fires at once and catches up.
+            //
+            // 지금이 아니라 앞 만료 시각부터 잰다. 깨어나는 시간과 쓰기 시간이 부하를 낮춰서는 안 된다. 늦은
+            // 타이머는 바로 만료되어 따라잡는다.
+            chat_timer_.expires_at(chat_timer_.expiry() + interval_);
+            co_await chat_timer_.async_wait(asio::use_awaitable);
+        }
+    }
+    catch (const std::system_error&)
+    {
+        // timer cancelled by close(), or a write failed
+        // close()가 타이머를 취소했거나 쓰기가 실패했다
+        close();
+    }
+}
+
+void dummy_session::send_payload()
+{
+    const std::vector<char> payload = make_echo_payload(static_cast<std::uint32_t>(index_), now_ns(), payload_bytes_);
+    lpn::write_frame(socket_, lpn::make_tunnel(LOBBY, lpn::packet_type::data, lobby_sid_, payload));
+    ++sent_;
+}
+
+// An empty payload is a keep-alive. A multicast server also delivers other sessions' payloads: they are
+// counted, but only this session's own give a latency sample and, in closed loop, the next send.
+//
+// 빈 페이로드는 keep-alive다. multicast 서버는 다른 세션의 페이로드도 보낸다. 그것은 세기만 하고, 지연 표본과
+// (closed-loop의) 다음 송신은 이 세션 자신의 페이로드만 만든다.
+void dummy_session::on_payload(std::span<const char> payload)
+{
+    if (payload.empty())
+    {
+        return;
+    }
+    ++received_;
+    if (mode_ != client_mode::echo)
+    {
+        return;
+    }
+    const auto stamp = read_echo_payload(payload);
+    if (!stamp || stamp->index != static_cast<std::uint32_t>(index_))
+    {
+        return;
+    }
+    latencies_ms_.push_back(static_cast<double>(now_ns() - stamp->ns) / 1e6);
+    if (window_ > 0)
+    {
+        send_payload();
     }
 }
 

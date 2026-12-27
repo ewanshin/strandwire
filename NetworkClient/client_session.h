@@ -8,9 +8,8 @@
 #include <asio.hpp>
 
 #include "chat.pb.h"
-#include "common/lpn/dispatcher.h"
-#include "common/lpn/frame.h"
-#include "common/server_define.h"
+#include "wirecore/lpn/dispatcher.h"
+#include "wirecore/lpn/frame.h"
 
 // Interactive chat client. All methods after start() must run on the io_context thread.
 // Flow: TCP connect -> CONNECT(LOBBY, anycast) -> server's CONNECT with its sid -> login_req
@@ -32,9 +31,13 @@ public:
     void close();
 
 private:
+    // player_id_ before login_res succeeds.
+    // login_res가 성공하기 전의 player_id_ 값.
+    static constexpr std::int32_t INVALID_ID = -1;
+
     asio::awaitable<void> run(std::string host, std::uint16_t port);
     asio::awaitable<void> heartbeat_loop();
-    void on_frame(const lpn::frame& f);
+    void on_frame(const wirecore::lpn::frame& f);
     void send_message(const google::protobuf::Message& m);
 
     // LOBBY message handlers (registered in the constructor)
@@ -53,5 +56,5 @@ private:
     std::string name_;
     std::uint64_t lobby_sid_ = 0; // 0 until the server accepts the tunnel / 서버가 터널을 수락할 때까지 0이다
     std::int32_t player_id_ = INVALID_ID;
-    lpn::message_dispatcher<client_session> lobby_;
+    wirecore::lpn::message_dispatcher<client_session> lobby_;
 };

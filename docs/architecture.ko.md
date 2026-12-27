@@ -83,7 +83,7 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 
 ## 프로젝트
 
-폴더 하나 = CMake 타깃 하나 = vcxproj 하나이고 이름이 같다. 예외는 `tests/`(실행 파일 셋)다.
+폴더 하나 = CMake 타깃 하나 = vcxproj 하나이고 이름이 같다. 예외는 `tests/`(실행 파일 넷)다.
 
 | 프로젝트 | 종류 | 폴더 | 의존 | 요약 |
 |---|---|---|---|---|
@@ -91,11 +91,12 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 | `ProtoLib` | 정적 lib | `ProtoLib/` | protobuf | `.proto` 파일과 생성 코드 |
 | `ServerLib` | 정적 lib | `ServerLib/` | common, ProtoLib, LogLib | 서버 로직 전부 |
 | `NetworkServer` | 실행 파일 | `NetworkServer/` | ServerLib | 얇은 서버 실행 파일 |
-| `NetworkClient` | 실행 파일 | `NetworkClient/` | common, ProtoLib | 대화형 콘솔 채팅 클라이언트 |
-| `DummyClient` | 실행 파일 | `DummyClient/` | common, ProtoLib | 부하 테스트 클라이언트 |
+| `NetworkClient` | 실행 파일 | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | 대화형 콘솔 채팅 클라이언트 |
+| `DummyClient` | 실행 파일 | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | 부하 테스트 클라이언트 |
 | `wire_test` | 테스트 | `tests/` | common, ProtoLib | 바이트 단위 와이어 형식 테스트 |
 | `smoke_test` | 테스트 | `tests/` | ServerLib | 인프로세스 종단 간 서버 테스트 |
 | `app_test` | 테스트 | `tests/` | ServerLib | 설정 로딩과 시작 단계 |
+| `dummy_client_test` | 테스트 | `tests/` | wirecore (common, lpn, testing) | DummyClient 옵션, echo 페이로드, 방 |
 
 ### LogLib
 
@@ -262,7 +263,12 @@ true를 돌려줄 때 `<method> success`를 남긴다(마지막은 `start succes
 - 채팅 줄은 `#<seq>`로 끝난다. 세션이 자기 줄을 되돌려 받으면(자기 이름과 대기 중인 `<seq>`를 담은 `chat_noti`)
   그 왕복 시간이 지연 표본 하나다. 와이어는 바뀌지 않는다.
 - 옵션: `--ip --port --session --duration --interval-ms`(기본 1000) `--first-index`(기본 1001)
-  `--rooms`(기본 10) `--chats-per-room`(기본 10).
+  `--rooms`(기본 10) `--chats-per-room`(기본 10) `--room-size`(기본 0) `--mode chat|echo|idle`(기본 chat)
+  `--window`(기본 1) `--payload-bytes`(기본 32) `--bind-ip` `--log-level` `--log-dir`.
+- N > 0인 `--room-size N`: 세션마다 `(<n> - first-index) / N + 1` 방에 한 번 들어가 거기서 계속 채팅한다.
+  `--rooms`와 `--chats-per-room`은 무시한다.
+- `--mode echo`는 채팅 대신 시각을 담은 DATA를 보내고, `--mode idle`은 하트비트만 보낸다. DATA를 되돌려 주는 서버,
+  예를 들어 `GatewayServer` 뒤의 wirecore `EchoServer`가 필요하다(`tools/bench_gateway.sh`).
 - `--rooms 0`은 입장 없이 채팅한다. 방이 없는 `bench/`의 서버들을 위한 것이다. NetworkServer는 `NOT_IN_ROOM`으로
   답한다. `--chats-per-room 0`은 첫 방에서 나가지 않는다.
 - `--first-index`는 `UserName<n>`의 첫 `<n>`이다. 한 서버에 프로세스 여러 개를 붙이면 범위가 겹치지 않아야 한다.
@@ -596,9 +602,9 @@ map, 돌고 있던 코루틴, 진행 중인 쓰기가 참조를 놓으면 객체
 
 ## 테스트
 
-CTest에 넷이 등록되어 있다.
+CTest에 다섯이 등록되어 있다.
 
-- `wire_test`, `smoke_test`, `app_test` - 실행 파일. "프로젝트" 참고.
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test` - 실행 파일. "프로젝트" 참고.
 - `check_vs_sync` - vcxproj와 CMake의 소스 목록이 같은지 확인하는 CMake 스크립트(`tests/check_vs_sync.cmake`).
   VS 솔루션에는 보이지 않는다.
 

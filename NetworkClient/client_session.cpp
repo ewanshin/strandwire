@@ -5,13 +5,15 @@
 #include <system_error>
 
 #include "NetworkClient/client_log.h"
-#include "common/error_text.h"
-#include "common/lpn/frame_io.h"
-#include "common/lpn/msgid.h"
-#include "common/lpn/sid.h"
-#include "common/lpn/wire.h"
-#include "common/utf8.h"
 #include "error_code.pb.h"
+#include "wirecore/common/error_text.h"
+#include "wirecore/common/utf8.h"
+#include "wirecore/lpn/frame_io.h"
+#include "wirecore/lpn/msgid.h"
+#include "wirecore/lpn/sid.h"
+#include "wirecore/lpn/wire.h"
+
+using namespace wirecore;
 
 namespace
 {
@@ -92,10 +94,10 @@ void client_session::send_chat(std::string_view text)
         client_log.warn("not logged in yet");
         return;
     }
-    // main() already converts console input to UTF-8 (common/console.h). This catches input
+    // main() already converts console input to UTF-8 (wirecore/common/console.h). This catches input
     // piped in with another encoding before protobuf and the server complain about it.
     //
-    // main()이 이미 콘솔 입력을 UTF-8로 변환한다 (common/console.h). 이 검사는 다른 인코딩으로
+    // main()이 이미 콘솔 입력을 UTF-8로 변환한다 (wirecore/common/console.h). 이 검사는 다른 인코딩으로
     // 파이프된 입력을 protobuf와 서버가 불평하기 전에 잡아낸다.
     if (!utf8::is_valid(text))
     {
@@ -120,7 +122,7 @@ void client_session::send_message(const google::protobuf::Message& m)
     }
     catch (const std::system_error& e)
     {
-        client_log.error("send failed: ", netsys::describe(e.code()));
+        client_log.error("send failed: ", describe(e.code()));
         close();
     }
 }
@@ -176,7 +178,7 @@ asio::awaitable<void> client_session::run(std::string host, std::uint16_t port)
     catch (const std::system_error& e)
     {
         if (e.code() != asio::error::operation_aborted)
-            client_log.error("disconnected: ", netsys::describe(e.code()));
+            client_log.error("disconnected: ", describe(e.code()));
     }
     catch (const std::exception& e)
     {

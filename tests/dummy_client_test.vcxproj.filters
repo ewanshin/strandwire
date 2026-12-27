@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="wirecore">
+      <UniqueIdentifier>{79433F37-59DF-480E-8E08-5C99D6CFDB32}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="wirecore\common">
+      <UniqueIdentifier>{0B1E7C52-3F64-4C0A-9D1B-5A7E2C9F4D10}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="wirecore\lpn">
+      <UniqueIdentifier>{3D9A4E17-52C8-4B6F-A0E3-91F7C2D8B645}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="wirecore\testing">
+      <UniqueIdentifier>{A2F5C8D1-7B34-4E69-8C12-6D9F0B3E5A71}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="dummy_client_test.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\DummyClient\client_options.cpp"><Filter>Source Files</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\DummyClient\client_options.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="..\third_party\wirecore\wirecore\common\server_define.h"><Filter>wirecore\common</Filter></ClInclude>
+    <ClInclude Include="..\third_party\wirecore\wirecore\lpn\wire.h"><Filter>wirecore\lpn</Filter></ClInclude>
+    <ClInclude Include="..\third_party\wirecore\wirecore\testing\test_support.h"><Filter>wirecore\testing</Filter></ClInclude>
+  </ItemGroup>
+</Project>

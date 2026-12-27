@@ -4,32 +4,51 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include <asio.hpp>
 
+#include "DummyClient/client_options.h"
 #include "chat.pb.h"
-#include "common/lpn/dispatcher.h"
-#include "common/lpn/frame.h"
+#include "wirecore/lpn/dispatcher.h"
+#include "wirecore/lpn/frame.h"
 
-// One load-test connection: opens the LOBBY tunnel and logs in, then repeats: join a random room of
+// One load-test connection. It binds --bind-ip if given, opens the LOBBY tunnel and then does what --mode says:
+// idle only heartbeats; echo sends stamped DATA (`window` in flight, or one every `interval` when window is 0) and
+// records the round trip of each of its own payloads that comes back; chat is below.
+//
+// 부하 테스트 연결 하나. --bind-ip가 있으면 bind하고 LOBBY 터널을 연 뒤 --mode대로 한다: idle은 하트비트만 보낸다.
+// echo는 시각을 담은 DATA를 보내고(`window`개를 응답 대기, window가 0이면 `interval`마다 하나) 돌아온 자기
+// 페이로드마다 왕복 시간을 기록한다. chat은 아래와 같다.
+//
+// chat with room_size above 0: joins room_of(index) once after login and chats there until the run ends. A failed
+// join is retried after one interval.
+//
+// room_size가 0보다 큰 chat: 로그인한 뒤 room_of(index) 방에 한 번 들어가 실행이 끝날 때까지 거기서 채팅한다.
+// 입장이 실패하면 한 주기 뒤에 다시 시도한다.
+//
+// chat: opens the LOBBY tunnel and logs in, then repeats: join a random room of
 // 1..rooms, send chats_per_room chat lines one `interval` apart, leave. A full room is skipped for
 // another after one interval. chats_per_room 0 stays in the first room; rooms 0 chats without
-// joining, for servers that have no rooms (bench/). A NOOP heartbeat goes out
+// joining, for servers that have no rooms. A NOOP heartbeat goes out
 // every lpn::HEARTBEAT_INTERVAL. Each chat line ends with "#<seq>"; when the server echoes the line
 // back, the round trip is recorded as a latency sample.
 //
-// 부하 테스트 연결 하나: LOBBY 터널을 열고 로그인한 뒤 다음을 반복한다: 1..rooms 중 임의의 방에
+// chat: LOBBY 터널을 열고 로그인한 뒤 다음을 반복한다: 1..rooms 중 임의의 방에
 // 들어가고, `interval` 간격으로 채팅 chats_per_room줄을 보내고, 나간다. 가득 찬 방은 한 주기 뒤 다른
 // 방으로 넘어간다. chats_per_room이 0이면 첫 방에 머문다. rooms가 0이면 입장 없이 채팅한다. 방이 없는
-// 서버(bench/)를 위한 것이다. NOOP 하트비트는 lpn::HEARTBEAT_INTERVAL마다
+// 서버를 위한 것이다. NOOP 하트비트는 lpn::HEARTBEAT_INTERVAL마다
 // 나간다. 채팅 줄은 "#<seq>"로 끝나며, 서버가 그 줄을 되돌려 보내면 왕복 시간을 지연 표본으로 기록한다.
 class dummy_session : public std::enable_shared_from_this<dummy_session>
 {
 public:
-    dummy_session(asio::io_context& io, int index, std::chrono::milliseconds interval, int rooms, int chats_per_room);
+    // index is the player name "UserName<index>" and the sender index of echo payloads
+    // index는 플레이어 이름 "UserName<index>"와 echo 페이로드의 보낸 세션 index다
+    dummy_session(asio::io_context& io, int index, const client_options& options);
 
     void start(asio::ip::tcp::endpoint target);
     bool logged_in() const noexcept
@@ -60,8 +79,26 @@ public:
     {
         return member_notis_;
     }
-    // Round trips in milliseconds: chat_req sent -> own chat_noti received.
-    // 왕복 시간(밀리초): chat_req 송신 -> 자기 chat_noti 수신.
+    // echo, idle: the server answered CONNECT
+    // echo, idle: 서버가 CONNECT에 답했다
+    bool opened() const noexcept
+    {
+        return opened_;
+    }
+    // DATA payloads sent in echo mode
+    // echo 모드에서 보낸 DATA 페이로드
+    std::size_t sent() const noexcept
+    {
+        return sent_;
+    }
+    // non-empty DATA payloads received in echo and idle mode, others' included
+    // echo와 idle 모드에서 받은 비어 있지 않은 DATA 페이로드. 남의 것도 센다
+    std::size_t received() const noexcept
+    {
+        return received_;
+    }
+    // Round trips in milliseconds: chat_req sent -> own chat_noti received, or own echo payload sent -> received.
+    // 왕복 시간(밀리초): chat_req 송신 -> 자기 chat_noti 수신, 또는 자기 echo 페이로드 송신 -> 수신.
     const std::vector<double>& latencies_ms() const noexcept
     {
         return latencies_ms_;
@@ -74,7 +111,13 @@ private:
     // m을 보내고 응답을 기다린다. 그 사이 세션이 닫혔으면 false
     asio::awaitable<bool> request(const google::protobuf::Message& m);
     asio::awaitable<void> heartbeat_loop();
-    void on_frame(const lpn::frame& f);
+    void on_frame(const wirecore::lpn::frame& f);
+    // echo and idle: the tunnel opened / a DATA payload arrived
+    // echo와 idle: 터널이 열렸다 / DATA 페이로드가 도착했다
+    void on_open();
+    void on_payload(std::span<const char> payload);
+    void send_payload();
+    asio::awaitable<void> send_loop();
     void send_message(const google::protobuf::Message& m);
     void close();
 
@@ -87,6 +130,8 @@ private:
 
     asio::io_context& io_;
     asio::ip::tcp::socket socket_;
+    // paces chat lines, or the open-loop echo payloads
+    // 채팅 줄, 또는 open-loop echo 페이로드의 간격을 잡는다
     asio::steady_timer chat_timer_;
     asio::steady_timer heartbeat_timer_;
     // request() waits on it; a reply handler cancels it
@@ -96,6 +141,16 @@ private:
     std::chrono::milliseconds interval_;
     int rooms_;
     int chats_per_room_;
+    // the room of --room-size; 0 = random rooms
+    // --room-size의 방. 0이면 임의의 방
+    int fixed_room_;
+    client_mode mode_;
+    int window_;
+    std::size_t payload_bytes_;
+    std::optional<asio::ip::address> bind_address_;
+    bool opened_ = false;
+    std::size_t sent_ = 0;
+    std::size_t received_ = 0;
     std::int32_t reply_error_ = 0;
     std::string name_;
     std::uint64_t lobby_sid_ = 0;
@@ -107,5 +162,5 @@ private:
     std::uint32_t next_seq_ = 0;
     std::unordered_map<std::uint32_t, std::chrono::steady_clock::time_point> pending_;
     std::vector<double> latencies_ms_;
-    lpn::message_dispatcher<dummy_session> lobby_;
+    wirecore::lpn::message_dispatcher<dummy_session> lobby_;
 };

@@ -12,7 +12,9 @@
 
 #include "NetworkClient/client_log.h"
 #include "NetworkClient/client_session.h"
-#include "common/console.h"
+#include "wirecore/common/console.h"
+
+using namespace wirecore;
 
 namespace
 {
@@ -45,10 +47,10 @@ int main(int argc, char* argv[])
 
     // Logging: console only by default. --log-dir turns the daily file log on.
     // 로깅: 기본은 콘솔만. --log-dir로 일별 파일 로그를 켠다.
-    nslog::configuration log_conf;
+    logging::configuration log_conf;
     log_conf.module_name = "NetworkClient";
     if (const char* v = option_value(argc, argv, "--log-level"))
-        log_conf.log_level = nslog::parse_level(v, log_conf.log_level);
+        log_conf.log_level = logging::parse_level(v, log_conf.log_level);
     if (const char* v = option_value(argc, argv, "--log-dir"))
         log_conf.folder_name = v;
     if (!client_log.start(log_conf))
