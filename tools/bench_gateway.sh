@@ -41,6 +41,9 @@ shard_hash=""
 gateway_log_level=info
 rooms=0
 chats_per_room=10
+# the options that were given
+# 명령줄에 준 옵션
+given=" "
 
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || die "$1: missing value"
@@ -72,6 +75,7 @@ while [ $# -gt 0 ]; do
             ;;
         *) die "unknown option: $1" ;;
     esac
+    given="$given$1 "
     shift 2
 done
 
@@ -92,6 +96,35 @@ case "$mode" in
         ;;
     idle | chat) window="${window:-1}" ;;
     *) die "--mode must be echo, sink, multicast, idle or chat" ;;
+esac
+# An option that the mode does not use is an error, so that no run looks like it was measured with it.
+# 모드가 쓰지 않는 옵션은 오류다. 그 값으로 잰 것처럼 보이는 실행이 없게 한다.
+not_for()
+{
+    case "$given" in
+        *" $1 "*) die "$1 does not apply to $2" ;;
+    esac
+}
+case "$mode" in
+    chat)
+        not_for --window "--mode chat"
+        not_for --payload-bytes "--mode chat"
+        if [ "$rooms" = 0 ]; then
+            not_for --chats-per-room "fixed rooms (no --rooms)"
+        else
+            not_for --group-size "--rooms"
+        fi
+        ;;
+    *)
+        not_for --rooms "--mode $mode"
+        not_for --chats-per-room "--mode $mode"
+        [ "$mode" = multicast ] || not_for --group-size "--mode $mode"
+        if [ "$mode" = idle ]; then
+            not_for --window "--mode idle"
+            not_for --payload-bytes "--mode idle"
+            not_for --interval-ms "--mode idle"
+        fi
+        ;;
 esac
 positive --backend-threads "$backend_threads"
 positive --echo-servers "$echo_servers"
@@ -482,6 +515,13 @@ run_once()
     # 서버는 멈출 때에만 레코드 수와 link 수를 쓴다.
     stop_servers || die "a server had to be killed: this run is discarded"
 
+    # A refused link send ends tunnels without counting in dropped_batches; the sessions it closes show here.
+    # 거부된 link 송신은 dropped_batches에 세지 않고 터널을 끝낸다. 닫힌 세션은 여기에 나타난다.
+    if [ "$run_connected" -lt "$n" ]; then
+        echo "bench_gateway: warning: $run_connected of $n sessions were still connected at the end. gateway.log:" >&2
+        tail -n 10 "$work/gateway.log" >&2
+    fi
+
     # after the servers stopped, so that their logs are complete
     # 서버가 멈춘 뒤에 쓴다. 그래야 로그가 다 나와 있다
     local entry opened_count wanted
@@ -532,10 +572,27 @@ run_once()
         "dropped_batches=$run_gateway_dropped/$run_backend_dropped" >&2
 }
 
-echo "mode=$mode backend_threads=$backend_threads echo_servers=$echo_servers clients=$clients window=$window" \
-    "interval_ms=$interval payload_bytes=$payload group_size=$group_size duration=$duration repeat=$repeat" \
-    "bind_aliases=$bind_aliases shard_hash=${shard_hash:-default} gateway_log_level=$gateway_log_level" \
-    "rooms=$rooms room_size=$room_size chats_per_room=$chats_per_room" \
+# only the values this run uses
+# 이 실행이 쓰는 값만
+header="mode=$mode backend_threads=$backend_threads echo_servers=$echo_servers clients=$clients"
+case "$mode" in
+    chat)
+        header="$header interval_ms=$interval"
+        if [ "$rooms" = 0 ]; then
+            header="$header group_size=$group_size room_size=$room_size"
+        else
+            header="$header rooms=$rooms chats_per_room=$chats_per_room"
+        fi
+        ;;
+    idle) ;;
+    *)
+        header="$header window=$window payload_bytes=$payload"
+        [ "$window" != 0 ] || header="$header interval_ms=$interval"
+        [ "$mode" != multicast ] || header="$header group_size=$group_size"
+        header="$header shard_hash=${shard_hash:-default}"
+        ;;
+esac
+echo "$header duration=$duration repeat=$repeat bind_aliases=$bind_aliases gateway_log_level=$gateway_log_level" \
     "backlog=$backlog open_files=$open_files cpus=$(nproc)" >&2
 
 echo "| mode | threads | sessions | msg/s | p50 ms | p99 ms | gateway CPU % | backend CPU % | client CPU % (max)" \

@@ -67,6 +67,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 
 A clone on a Mac on the LAN (`<user>@<mac-host>`, key authentication). The `macos` preset builds it and the CTest
 tests run there.
+The stage-2a code is verified on Windows and Linux (WSL2), not yet on macOS.
 
 ```
 tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'

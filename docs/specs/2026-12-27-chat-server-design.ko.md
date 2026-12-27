@@ -152,8 +152,12 @@ strandwire는 wirecore 코어 위의 두 프로세스가 된다: 앞에 wirecore
 사용자 결정: 2a에서는 받아들이고, 재고, 문서에 적는다.
 
 - 너무 느리게 읽는 클라이언트는 단일 서버처럼 gateway의 송신 큐 한도가 끊는다.
-- gateway 자체가 link의 `sndhwm` 묶음(묶음마다 최대 256 KiB)보다 더 밀리면, 뒷단의 link가 묶음을 통째로 버린다
-  (`dropped_batches`). 그 안의 클라이언트들은 연결된 채로 그 답이나 알림을 놓친다. 단일 서버에는 이런 경우가 없다.
+- gateway 자체가 link의 `sndhwm` 메시지(메시지마다 최대 256 KiB)보다 더 밀리면, 뒷단의 link는 송신을 거부당하고
+  gateway가 죽었다고 선언한다. 그러면 `ChatServer`는 그 gateway의 모든 세션을 버린다. 붙어 있는 것과 detach된 것
+  모두다. 단일 서버에는 이런 경우가 없다.
+- gateway는 `dead_after` 뒤에 조용한 뒷단이 죽었다고 선언하고 터널을 끝낸다.
+- 죽은 상대에게 가라고 넘긴 묶음은 `dropped_batches`에 센다.
+- 거부된 송신 자체는 `dropped_batches`에 세지 않는다. 그래서 `connected`도 세션 수와 같아야 한다.
 - 모든 측정은 프로세스마다 `dropped_batches`를 기록한다. 0이어야 한다. `docs/architecture.ko.md`가 이 한계를
   적는다.
 

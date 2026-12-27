@@ -458,10 +458,14 @@ tools/bench_gateway.sh --mode chat --rooms 10 --sessions 1000 --clients 8 --thre
 | `gateway dropped_batches` | gateway의 link stats 줄의 `dropped_batches` |
 | `backend dropped_batches` | 같은 값을 뒷단들에 대해 합한 것 |
 
+- `dropped_batches`가 0인 것만으로는 거부된 link 송신이 없었다고 할 수 없다. `connected`도 세션 수와 같아야 한다.
+  여기에 기록한 모든 실행에서 같았다.
+
 - soft 디스크립터 한도를 hard 한도까지 올린다. hard 한도가 낮거나 원본 주소 하나의 세션이
   `net.ipv4.ip_local_port_range`를 넘으면 필요한 값을 알리고 멈춘다.
 - `--bind-aliases`가 1보다 크면 TIME_WAIT인 클라이언트 포트가 모자랄 수 있을 때 경고한다.
-- 클라이언트가 요청보다 적은 세션을 열면 경고한다.
+- 클라이언트가 요청보다 적은 세션을 열거나 끝에 연결이 남은 세션이 적으면 경고한다.
+- 모드가 쓰지 않는 옵션을 주면 멈춘다.
 - 30초 안에 멈추지 않는 서버는 죽이고 스크립트가 실패한다. 그 실행은 버린다.
 
 한계:
@@ -596,6 +600,7 @@ echo 행이 기록보다 낮다. 기계와 코드를 가르기 위해 옛 빌드
 - gateway 쌍: `tools/bench_gateway.sh --mode chat --threads T --backend-threads T`.
 - 둘을 번갈아 돌렸다. 각각 첫 실행(warm-up) 하나는 버렸다. 값은 3번의 중앙값이고 괄호는 범위다.
 - 쌍의 CPU는 gateway + `ChatServer`로 적는다.
+- T에서 쌍의 서버 스레드는 2T개(gateway T + `ChatServer` T)이고 단일 서버는 T개다.
 
 | K | interval ms | T | server | msg/s | p50 ms | p99 ms | server CPU % | client CPU % (max) |
 |---|---|---|---|---|---|---|---|---|
@@ -627,6 +632,7 @@ echo 행이 기록보다 낮다. 기계와 코드를 가르기 위해 옛 빌드
     자체의 한계를 재지 못한다.
 - K = 4의 4, 8스레드는 클라이언트가 한계라서 실행마다 값이 다르다.
 - `--rooms 4`에서는 방이 한도 300에 닿을 수 있다. 쌍의 실행 두 번에서 입장이 가득 참으로 거절되었다(2번과 23번).
+  단일 서버의 거절은 세지 않았다. `tools/bench.sh`가 보고하지 않는다.
 
 ### Gateway: 보여 주지 못하는 것
 

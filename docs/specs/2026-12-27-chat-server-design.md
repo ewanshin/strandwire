@@ -157,9 +157,12 @@ is logged in and in no room. When the linger time ends, the session closes and t
 User decision: accepted in 2a, measured and documented.
 
 - A client that reads too slowly is disconnected by the gateway's send queue limit, as by the single server.
-- When the gateway itself falls behind by more than the link's `sndhwm` batches (each up to 256 KiB), the backend's
-  link drops whole batches (`dropped_batches`). The clients in them stay connected and miss those replies or
-  notices. The single server has no such case.
+- When the gateway itself falls behind by more than the link's `sndhwm` messages (each up to 256 KiB), the backend's
+  link refuses a send and declares the gateway dead. `ChatServer` then drops every session of that gateway, attached
+  and detached. The single server has no such case.
+- The gateway declares the silent backend dead after `dead_after` and ends the tunnels.
+- Batches handed over for a dead peer count in `dropped_batches`.
+- The refused send itself is not counted in `dropped_batches`, so `connected` must also equal the session count.
 - Every measurement records `dropped_batches` of each process; it must be 0. `docs/architecture.md` states the
   limit.
 

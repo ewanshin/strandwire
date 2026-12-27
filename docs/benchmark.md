@@ -463,10 +463,14 @@ Each value is the median of the runs of the row. `opened` and `connected` are th
 | `gateway dropped_batches` | `dropped_batches` of the gateway's link stats line |
 | `backend dropped_batches` | The same, summed over the backends |
 
+- `dropped_batches` 0 alone does not prove that no link send was refused. `connected` must also equal the session
+  count. It did in every run recorded here.
+
 - It raises the soft descriptor limit to the hard limit. It stops with the needed value when the hard limit is too
   low, or when the sessions per source address exceed `net.ipv4.ip_local_port_range`.
 - With `--bind-aliases` above 1 it warns when client ports in TIME_WAIT could run out.
-- It warns when a client opened fewer sessions than asked.
+- It warns when a client opened fewer sessions than asked, or when fewer sessions were connected at the end.
+- It stops on an option that the mode does not use.
 - A server that does not stop within 30 seconds is killed, and the script fails. That run is discarded.
 
 Limits:
@@ -606,6 +610,7 @@ multicast groups of N.
 - The two took turns. One warm-up run of each was discarded. Each value is the median of 3 runs, with the range in
   brackets.
 - For the pair, CPU is written as gateway + `ChatServer`.
+- At T the pair has 2T server threads (T gateway + T `ChatServer`); the single server has T.
 
 | K | interval ms | T | server | msg/s | p50 ms | p99 ms | server CPU % | client CPU % (max) |
 |---|---|---|---|---|---|---|---|---|
@@ -637,6 +642,7 @@ multicast groups of N.
     own limit is not measured here.
 - At K = 4 with 4 or 8 threads the clients are the limit, so those rows vary between runs.
 - With `--rooms 4` a room can reach the cap of 300. Two pair runs had joins refused as full (2 and 23).
+  Refusals were not counted for the single server: `tools/bench.sh` does not report them.
 
 ### Gateway: what this does not show
 

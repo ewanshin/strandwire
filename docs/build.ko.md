@@ -66,6 +66,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 ### macOS (SSH로 검증)
 
 LAN의 Mac에 있는 클론(`<user>@<mac-host>`, 키 인증). `macos` 프리셋으로 빌드하고 CTest 테스트를 거기서 돌린다.
+2a 단계 코드는 Windows와 Linux(WSL2)에서 검증했고 macOS에서는 아직 검증하지 않았다.
 
 ```
 tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
