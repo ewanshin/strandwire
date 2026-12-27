@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{3040E204-27CC-4329-9885-8492DD449152}</ProjectGuid>
+    <RootNamespace>ChatLib</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="..\strandwire.config.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="..\strandwire.props" />
+  </ImportGroup>
+  <ItemGroup>
+    <ClCompile Include="chat_options.cpp" />
+    <ClCompile Include="chat_rooms.cpp" />
+    <ClCompile Include="chat_service.cpp" />
+    <ClCompile Include="chat_shared.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="chat_options.h" />
+    <ClInclude Include="chat_rooms.h" />
+    <ClInclude Include="chat_service.h" />
+    <ClInclude Include="chat_shared.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build order only (chat.pb.h, chat_config.pb.h and base_config.pb.h must exist). The libraries are not merged
+         into ChatLib.lib; every executable references them itself. -->
+    <!-- 빌드 순서만 정한다(chat.pb.h, chat_config.pb.h, base_config.pb.h가 있어야 한다). 라이브러리는 ChatLib.lib에
+         합치지 않는다. 모든 실행 파일이 직접 참조한다. -->
+    <ProjectReference Include="..\ProtoLib\ProtoLib.vcxproj">
+      <Project>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="..\third_party\wirecore\wirecore\proto\wirecore_proto.vcxproj">
+      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

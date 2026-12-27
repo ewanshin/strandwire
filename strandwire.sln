@@ -9,6 +9,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ProtoLib", "ProtoLib\ProtoL
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ServerLib", "ServerLib\ServerLib.vcxproj", "{F7569CD1-A660-4034-929C-8E1CA83B681D}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ChatLib", "ChatLib\ChatLib.vcxproj", "{3040E204-27CC-4329-9885-8492DD449152}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "NetworkServer", "NetworkServer\NetworkServer.vcxproj", "{A24157F2-AB41-4489-80E0-F6B0871F52FA}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "NetworkClient", "NetworkClient\NetworkClient.vcxproj", "{BA7BC249-B7BC-45DE-874D-80B0AB699A3E}"
@@ -22,6 +24,8 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "app_test", "tests\app_test.vcxproj", "{9B0E7C3A-5D21-4F8E-9A67-2C1B8D4E6F01}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "dummy_client_test", "tests\dummy_client_test.vcxproj", "{6D2F4A8B-1C93-4E57-B0A2-9F3D7E615C84}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "chat_test", "tests\chat_test.vcxproj", "{4F95AE15-3E49-4E0C-93EE-88E637195883}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "wirecore_logging", "third_party\wirecore\wirecore\logging\wirecore_logging.vcxproj", "{514954BF-E047-4AD8-984C-0732ADA25F86}"
 EndProject
@@ -59,6 +63,10 @@ Global
 		{F7569CD1-A660-4034-929C-8E1CA83B681D}.Debug|x64.Build.0 = Debug|x64
 		{F7569CD1-A660-4034-929C-8E1CA83B681D}.Release|x64.ActiveCfg = Release|x64
 		{F7569CD1-A660-4034-929C-8E1CA83B681D}.Release|x64.Build.0 = Release|x64
+		{3040E204-27CC-4329-9885-8492DD449152}.Debug|x64.ActiveCfg = Debug|x64
+		{3040E204-27CC-4329-9885-8492DD449152}.Debug|x64.Build.0 = Debug|x64
+		{3040E204-27CC-4329-9885-8492DD449152}.Release|x64.ActiveCfg = Release|x64
+		{3040E204-27CC-4329-9885-8492DD449152}.Release|x64.Build.0 = Release|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Debug|x64.ActiveCfg = Debug|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Debug|x64.Build.0 = Debug|x64
 		{A24157F2-AB41-4489-80E0-F6B0871F52FA}.Release|x64.ActiveCfg = Release|x64
@@ -87,6 +95,10 @@ Global
 		{6D2F4A8B-1C93-4E57-B0A2-9F3D7E615C84}.Debug|x64.Build.0 = Debug|x64
 		{6D2F4A8B-1C93-4E57-B0A2-9F3D7E615C84}.Release|x64.ActiveCfg = Release|x64
 		{6D2F4A8B-1C93-4E57-B0A2-9F3D7E615C84}.Release|x64.Build.0 = Release|x64
+		{4F95AE15-3E49-4E0C-93EE-88E637195883}.Debug|x64.ActiveCfg = Debug|x64
+		{4F95AE15-3E49-4E0C-93EE-88E637195883}.Debug|x64.Build.0 = Debug|x64
+		{4F95AE15-3E49-4E0C-93EE-88E637195883}.Release|x64.ActiveCfg = Release|x64
+		{4F95AE15-3E49-4E0C-93EE-88E637195883}.Release|x64.Build.0 = Release|x64
 		{514954BF-E047-4AD8-984C-0732ADA25F86}.Debug|x64.ActiveCfg = Debug|x64
 		{514954BF-E047-4AD8-984C-0732ADA25F86}.Debug|x64.Build.0 = Debug|x64
 		{514954BF-E047-4AD8-984C-0732ADA25F86}.Release|x64.ActiveCfg = Release|x64

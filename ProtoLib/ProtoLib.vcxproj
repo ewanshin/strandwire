@@ -36,7 +36,7 @@
     </ClCompile>
     <CustomBuild>
       <Command>if not exist "$(NetSysGenDir)" mkdir "$(NetSysGenDir)"
-"$(ProtocExe)" --cpp_out="$(NetSysGenDir)." -I "$(ProjectDir)." "%(FullPath)"</Command>
+"$(ProtocExe)" --cpp_out="$(NetSysGenDir)." -I "$(ProjectDir)." -I "$(WirecoreRoot)wirecore\proto" "%(FullPath)"</Command>
       <Message>protoc %(Filename)%(Extension)</Message>
       <Outputs>$(NetSysGenDir)%(Filename).pb.cc;$(NetSysGenDir)%(Filename).pb.h</Outputs>
       <AdditionalInputs>$(ProtocExe)</AdditionalInputs>
@@ -44,13 +44,27 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <CustomBuild Include="chat.proto" />
+    <CustomBuild Include="chat_config.proto">
+      <AdditionalInputs>$(ProtocExe);$(WirecoreRoot)wirecore\proto\base_config.proto</AdditionalInputs>
+    </CustomBuild>
     <CustomBuild Include="error_code.proto" />
     <CustomBuild Include="lobby_config.proto" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="$(NetSysGenDir)chat.pb.cc" />
+    <ClCompile Include="$(NetSysGenDir)chat_config.pb.cc" />
     <ClCompile Include="$(NetSysGenDir)error_code.pb.cc" />
     <ClCompile Include="$(NetSysGenDir)lobby_config.pb.cc" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Build order only: chat_config.pb.cc includes base_config.pb.h. Executables that use chat_config reference
+         wirecore_proto themselves. -->
+    <!-- 빌드 순서만 정한다. chat_config.pb.cc가 base_config.pb.h를 include한다. chat_config를 쓰는 실행 파일은
+         wirecore_proto를 직접 참조한다. -->
+    <ProjectReference Include="..\third_party\wirecore\wirecore\proto\wirecore_proto.vcxproj">
+      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="NetSysCheckProtobuf" BeforeTargets="PrepareForBuild">

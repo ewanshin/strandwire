@@ -19,19 +19,28 @@ target_include_directories(dummy_client_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(dummy_client_test PRIVATE wirecore::common wirecore::lpn wirecore::testing)
 add_test(NAME dummy_client_test COMMAND dummy_client_test)
 
+# ChatLib in process: wirecore's gateway and backend with chat_service, and raw LPN clients.
+# ChatLib을 한 프로세스에서 시험한다: wirecore의 gateway와 chat_service를 둔 뒷단, 그리고 LPN 클라이언트.
+add_executable(chat_test chat_test.cpp)
+target_link_libraries(chat_test PRIVATE ChatLib wirecore::gateway wirecore::testing)
+add_test(NAME chat_test COMMAND chat_test)
+set_tests_properties(chat_test PROPERTIES TIMEOUT 120)
+
 # The Visual Studio solution (strandwire.sln) is maintained by hand next to these CMake
 # targets. This test fails when a vcxproj and its CMake target list different sources.
 set(_vs_sync_manifest "")
 foreach(_pair IN ITEMS
     "LogLib=LogLib/LogLib.vcxproj"
     "ServerLib=ServerLib/ServerLib.vcxproj"
+    "ChatLib=ChatLib/ChatLib.vcxproj"
     "NetworkServer=NetworkServer/NetworkServer.vcxproj"
     "NetworkClient=NetworkClient/NetworkClient.vcxproj"
     "DummyClient=DummyClient/DummyClient.vcxproj"
     "wire_test=tests/wire_test.vcxproj"
     "smoke_test=tests/smoke_test.vcxproj"
     "app_test=tests/app_test.vcxproj"
-    "dummy_client_test=tests/dummy_client_test.vcxproj")
+    "dummy_client_test=tests/dummy_client_test.vcxproj"
+    "chat_test=tests/chat_test.vcxproj")
   string(REPLACE "=" ";" _parts "${_pair}")
   list(GET _parts 0 _tgt)
   list(GET _parts 1 _proj)

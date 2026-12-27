@@ -1,0 +1,36 @@
+syntax = "proto2";
+
+// Environment file of ChatServer, read from JSON with protobuf's JsonStringToMessage. Unknown keys are rejected.
+// The server's identity (--ip, --sid) comes from the command line, never from this file.
+// These messages never go on the wire, so they are outside the msgid naming conventions.
+//
+// ChatServer의 환경 파일이다. protobuf의 JsonStringToMessage로 JSON에서 읽는다. 모르는 키는 거부한다.
+// 서버의 신원(--ip, --sid)은 명령줄에서 오며 이 파일에서는 오지 않는다.
+// 이 메시지들은 와이어에 실리지 않으므로 msgid 이름 규약 밖에 있다.
+package strandwire.config;
+
+import "base_config.proto";
+
+message room_config {
+  // most members in one chat room, 1..65535, default 300. A join above it gets ROOM_FULL.
+  // 채팅방 하나의 최대 인원, 1..65535, 기본 300. 넘는 입장은 ROOM_FULL을 받는다.
+  optional uint32 max_members = 1;
+}
+
+// The file. The first five keys are the ones every wirecore backend has.
+// 파일 전체다. 앞의 다섯 키는 모든 wirecore 뒷단이 가지는 것이다.
+message chat_config {
+  optional wirecore.config.log_config log = 1;
+  optional wirecore.config.link_config link = 2;
+  optional uint32 bind_port = 3; // port of the link ROUTER, 1..65535, required / link ROUTER의 포트, 1..65535, 필수
+  // drop a session after this long without a record, default 15000
+  // 레코드가 하나도 없는 채로 이 시간이 지나면 세션을 지운다. 기본 15000
+  optional uint32 session_timeout_ms = 4;
+  // shards, one thread each, 1..256, default 1
+  // 샤드 수, 샤드마다 스레드 하나, 1..256, 기본 1
+  optional uint32 threads = 5;
+  optional room_config room = 6;
+  // how long a session stays after its LOBBY tunnel closes, keeping its login; absent 30000, 0 closes it at once
+  // LOBBY 터널이 닫힌 뒤 세션이 로그인을 지닌 채 남는 시간. 없으면 30000, 0이면 바로 닫는다
+  optional uint32 linger_ms = 7;
+}
