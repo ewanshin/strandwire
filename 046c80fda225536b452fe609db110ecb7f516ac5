@@ -1,0 +1,4 @@
+2a 단계의 플랫폼 확인을 기록하고 wirecore의 linger 절을 가리킴
+
+- docs/build: 새로 받은 클론이 Windows, Linux(WSL2), macOS에서 빌드되고 CTest 테스트를 모두 통과한다. macOS는 ulimit -n 256에서 통과한다.
+- docs/protocol 5절: gateway 뒤의 터널 동작은 wirecore protocol.md 5절과 17.2절에 있다.
