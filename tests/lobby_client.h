@@ -1,19 +1,29 @@
 #pragma once
 
 // A raw LPN client for tests: one TCP connection, the LOBBY tunnel, protobuf messages in DATA, reads with a time
-// limit. One thread uses one client. Messages read while waiting for another one are kept, in order, for the next
+// limit. Messages read while waiting for another one are kept, in order, for the next
 // read, so a test can wait for a reply and still check every notice that came before it.
 //
-//   lobby_client c(port);  c.open();                  TCP connect, then CONNECT LOBBY (anycast)
+// The caller owns the io_context. Clients used by one thread share one, which keeps the file descriptor count low (the
+// default macOS shell limit is 256); another thread needs its own. A read runs the io_context until its own operation
+// has finished or been cancelled, so no operation is left for another client's read to run.
+//
+//   asio::io_context io;
+//   lobby_client c(io, port);  c.open();              TCP connect, then CONNECT LOBBY (anycast)
 //   c.send(req);           c.wait<M>();               the first M; what came before stays queued
 //   c.next();              c.expect<M>();             the next message; the next one, which must be an M
 //   c.expect_quiet();      c.disconnect();            c.close();  c.wait_closed();
 //
-// 테스트용 LPN 클라이언트: TCP 연결 하나, LOBBY 터널, DATA에 담은 protobuf 메시지, 시간 한도가 있는 읽기. 클라이언트
-// 하나는 스레드 하나가 쓴다. 다른 메시지를 기다리는 동안 읽은 메시지는 순서대로 보관해 다음 읽기에 준다. 그래서 테스트는
-// 답을 기다리면서도 그 앞에 온 모든 알림을 확인할 수 있다.
+// 테스트용 LPN 클라이언트: TCP 연결 하나, LOBBY 터널, DATA에 담은 protobuf 메시지, 시간 한도가 있는 읽기. 다른 메시지를
+// 기다리는 동안 읽은 메시지는 순서대로 보관해 다음 읽기에 준다. 그래서 테스트는 답을 기다리면서도 그 앞에 온 모든 알림을
+// 확인할 수 있다.
 //
-//   lobby_client c(port);  c.open();                  TCP 연결, 그다음 CONNECT LOBBY(anycast)
+// io_context는 부르는 쪽이 갖는다. 한 스레드가 쓰는 클라이언트들은 하나를 함께 써서 file descriptor 수를 낮게 둔다(macOS
+// 셸의 기본 한도는 256이다). 다른 스레드는 자기 것이 필요하다. 읽기는 자기 작업이 끝나거나 취소될 때까지 io_context를
+// 돌리므로, 다른 클라이언트의 읽기가 돌릴 작업이 남지 않는다.
+//
+//   asio::io_context io;
+//   lobby_client c(io, port);  c.open();              TCP 연결, 그다음 CONNECT LOBBY(anycast)
 //   c.send(req);           c.wait<M>();               첫 M. 그 앞에 온 것은 큐에 남는다
 //   c.next();              c.expect<M>();             다음 메시지. 다음 메시지이며 M이어야 한다
 //   c.expect_quiet();      c.disconnect();            c.close();  c.wait_closed();
@@ -97,8 +107,9 @@ struct message
 class lobby_client
 {
 public:
-    explicit lobby_client(std::uint16_t port)
-        : socket_(io_)
+    lobby_client(asio::io_context& io, std::uint16_t port)
+        : io_(io),
+          socket_(io)
     {
         socket_.connect({asio::ip::make_address("127.0.0.1"), port});
         socket_.set_option(asio::ip::tcp::no_delay(true));
@@ -381,7 +392,7 @@ private:
         return ec ? status::closed : status::frame;
     }
 
-    asio::io_context io_;
+    asio::io_context& io_;
     asio::ip::tcp::socket socket_;
     std::uint64_t sid_ = 0;
     wirecore::lpn::frame frame_;

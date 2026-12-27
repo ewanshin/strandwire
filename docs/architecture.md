@@ -42,6 +42,9 @@ Latest tag `v1.0.0` (2026-12-22).
   - Linux (WSL2): `linux` and `linux-release`, all four tests. `smoke_test` 50 times (Release) and 20 times (Debug).
   - macOS: `macos` and `macos-release`, 0 warnings, all four tests. `smoke_test` 20 times (Release) and 10 times
     (Debug). `DummyClient` with 200 sessions in 5 rooms, all connected. `NetworkClient` `/join`, `/rooms`, `/leave`.
+- Stage 2a (2026-12-27): `ChatServer` runs the LOBBY service on wirecore's backend behind `GatewayServer`.
+  `contract_single_test` and `contract_gateway_test` run one LOBBY contract against both servers. Measured on WSL2
+  (`docs/benchmark.md`).
 - After the wire change (Windows and Linux 2026-09-20, macOS 2026-09-22) each OS also ran:
   - `smoke_test` 20 times in a row.
   - `DummyClient` with 100 sessions.

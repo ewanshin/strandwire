@@ -40,6 +40,9 @@
   - Linux(WSL2): `linux`와 `linux-release`, 테스트 4개. `smoke_test` 50번(Release)과 20번(Debug).
   - macOS: `macos`와 `macos-release`, 경고 0개, 테스트 4개. `smoke_test` 20번(Release)과 10번(Debug). 방 5개에
     세션 200개를 둔 `DummyClient`, 모두 연결 유지. `NetworkClient`의 `/join`, `/rooms`, `/leave`.
+- 2a단계(2026-12-27): `ChatServer`가 `GatewayServer` 뒤의 wirecore 뒷단에서 LOBBY 서비스를 한다.
+  `contract_single_test`와 `contract_gateway_test`가 LOBBY 계약 하나를 두 서버에 돌린다. WSL2에서 측정했다
+  (`docs/benchmark.ko.md`).
 - 와이어 변경 뒤(Windows와 Linux 2026-09-20, macOS 2026-09-22) 각 OS에서 다음도 돌렸다:
   - `smoke_test` 연속 20회.
   - 세션 100개의 `DummyClient`.

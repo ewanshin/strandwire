@@ -485,7 +485,7 @@ Limits:
 | Item | Value |
 |---|---|
 | Date | 2026-12-27 |
-| Commit | strandwire `9cf4888`, wirecore `809cbf1`, preset `linux-release` |
+| Commit | strandwire `9cf4888` (servers, clients), `tools/bench_gateway.sh` as in `744a3ae`, wirecore `809cbf1`, preset `linux-release` |
 | OS | Ubuntu 22.04.5 LTS on WSL2, kernel 6.18 |
 | CPU | Intel Core i9-13900HX: 8 P-cores with 2 threads each, 16 E-cores, 32 logical CPUs |
 | Memory | 15.5 GB given to WSL2 |

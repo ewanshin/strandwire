@@ -41,6 +41,10 @@ namespace
 
 bool verbose_log = false;
 
+// Shared by every client the main thread uses (tests/lobby_client.h).
+// 메인 스레드가 쓰는 모든 클라이언트가 함께 쓴다(tests/lobby_client.h).
+asio::io_context client_io;
+
 chat_host_options host_options()
 {
     chat_host_options o;
@@ -193,9 +197,9 @@ std::vector<std::size_t> session_counts(wirecore::backend_server& backend)
 void test_login_chat_one_room()
 {
     chat_host host(host_options());
-    lobby_client a(host.port());
-    lobby_client b(host.port());
-    lobby_client c(host.port());
+    lobby_client a(client_io, host.port());
+    lobby_client b(client_io, host.port());
+    lobby_client c(client_io, host.port());
     a.open();
     b.open();
     c.open();
@@ -228,8 +232,8 @@ void test_login_chat_one_room()
 void test_replies()
 {
     chat_host host(host_options());
-    lobby_client a(host.port());
-    lobby_client b(host.port());
+    lobby_client a(client_io, host.port());
+    lobby_client b(client_io, host.port());
     a.open();
     b.open();
 
@@ -289,7 +293,7 @@ void test_rooms_across_shards()
     std::vector<std::int32_t> ids;
     for (std::size_t i = 0; i < CLIENTS; ++i)
     {
-        clients.push_back(std::make_unique<lobby_client>(host.port()));
+        clients.push_back(std::make_unique<lobby_client>(client_io, host.port()));
         clients.back()->open();
         ids.push_back(login(*clients.back(), "p" + std::to_string(i)));
     }
@@ -343,7 +347,10 @@ void test_ordering_join_leave()
 {
     constexpr std::int32_t ROOM = 2;
     chat_host host(host_options());
-    lobby_client talker(host.port());
+    // the talker is used by the chatter thread while the main thread reads the watchers, so it has its own
+    // main 스레드가 watcher를 읽는 동안 talker는 chatter 스레드가 쓰므로 자기 것을 갖는다
+    asio::io_context talker_io;
+    lobby_client talker(talker_io, host.port());
     talker.open();
     login(talker, "talker");
     join_ok(talker, ROOM, 1);
@@ -351,7 +358,7 @@ void test_ordering_join_leave()
     std::vector<std::unique_ptr<lobby_client>> watchers;
     for (int i = 0; i < 6; ++i)
     {
-        watchers.push_back(std::make_unique<lobby_client>(host.port()));
+        watchers.push_back(std::make_unique<lobby_client>(client_io, host.port()));
         watchers.back()->open();
         login(*watchers.back(), "w" + std::to_string(i));
     }
@@ -424,7 +431,7 @@ void test_room_full()
     std::vector<std::unique_ptr<lobby_client>> clients;
     for (int i = 0; i < 4; ++i)
     {
-        clients.push_back(std::make_unique<lobby_client>(host.port()));
+        clients.push_back(std::make_unique<lobby_client>(client_io, host.port()));
         clients.back()->open();
         login(*clients.back(), "f" + std::to_string(i));
     }
@@ -451,7 +458,7 @@ void test_room_list()
     std::vector<std::unique_ptr<lobby_client>> clients;
     for (int i = 0; i < 5; ++i)
     {
-        clients.push_back(std::make_unique<lobby_client>(host.port()));
+        clients.push_back(std::make_unique<lobby_client>(client_io, host.port()));
         clients.back()->open();
         login(*clients.back(), "r" + std::to_string(i));
     }
@@ -481,7 +488,7 @@ void test_room_list()
 void test_room_id_edges()
 {
     chat_host host(host_options());
-    lobby_client c(host.port());
+    lobby_client c(client_io, host.port());
     c.open();
     login(c, "edge");
     CHECK(join(c, 0).error_code_() == nserror::INVALID_ROOM);
@@ -503,13 +510,13 @@ void test_bad_payload_closes()
 {
     chat_host host(host_options());
 
-    lobby_client shorter(host.port());
+    lobby_client shorter(client_io, host.port());
     shorter.open();
     const std::vector<char> two = {'\x87', '\x29'};
     shorter.send_payload(two);
     CHECK(shorter.wait_closed());
 
-    lobby_client broken(host.port());
+    lobby_client broken(client_io, host.port());
     broken.open();
     login(broken, "broken");
     std::vector<char> bad = wirecore::lpn::encode_message(chat::chat_req());
@@ -517,7 +524,7 @@ void test_bad_payload_closes()
     broken.send_payload(bad);
     CHECK(broken.wait_closed());
 
-    lobby_client kept(host.port());
+    lobby_client kept(client_io, host.port());
     kept.open();
     // a msgid the server does not handle (one of its own replies) / 서버가 다루지 않는 msgid(서버 자신의 답 하나)
     chat::login_res unknown;
@@ -536,10 +543,16 @@ void test_bad_payload_closes()
 // 클라이언트를 로그인한 채 어느 방에도 없는 상태로 찾는다.
 void test_reopen_keeps_login()
 {
-    chat_host host(host_options());
-    lobby_client a(host.port());
-    lobby_client b(host.port());
+    // long, so a stalled runner still reopens within it
+    // 길게 둔다. 그래서 러너가 멈칫해도 그 안에 다시 연다
+    chat_host_options o = host_options();
+    o.linger = 2s;
+    chat_host host(o);
+    const std::vector<std::size_t> before = session_counts(host.backend());
+    lobby_client a(client_io, host.port());
+    lobby_client b(client_io, host.port());
     a.open();
+    const std::size_t shard = new_session_shard(host.backend(), before);
     b.open();
     const std::int32_t ida = login(a, "alice");
     login(b, "bob");
@@ -557,19 +570,28 @@ void test_reopen_keeps_login()
     join_ok(a, 1, 2);
     expect_member(b, ida, "alice", true);
     // and it stays past the linger time / 그리고 linger 시간이 지나도 남는다
-    std::this_thread::sleep_for(600ms);
+    std::this_thread::sleep_for(o.linger + 300ms);
     CHECK(say(a, "still") == nserror::SUCCESS);
     expect_line(a, ida, "alice", "still");
     expect_line(b, ida, "alice", "still");
     a.expect_quiet();
     b.expect_quiet();
+
+    // not reopened within the linger time: the login is gone
+    // linger 시간 안에 다시 열지 않으면 로그인이 없어진다
+    const std::size_t left = host.backend().shard(shard).session_count() - 1;
+    a.disconnect();
+    expect_member(b, ida, "alice", false);
+    CHECK(wait_session_count(host.backend(), shard, left));
+    a.open();
+    CHECK(say(a, "x") == nserror::NOT_LOGGED_IN);
 }
 
 void test_reopen_after_linger_is_logged_out()
 {
     chat_host host(host_options());
     const std::vector<std::size_t> before = session_counts(host.backend());
-    lobby_client a(host.port());
+    lobby_client a(client_io, host.port());
     a.open();
     const std::size_t shard = new_session_shard(host.backend(), before);
     const std::int32_t first = login(a, "alice");
@@ -597,8 +619,8 @@ void test_close_during_cross_shard_join()
     chat_host_options o = host_options();
     o.linger = 60s;
     chat_host host(o);
-    lobby_client p(host.port());
-    lobby_client q(host.port());
+    lobby_client p(client_io, host.port());
+    lobby_client q(client_io, host.port());
     p.open();
     q.open();
     const std::int32_t idp = login(p, "p");
@@ -618,7 +640,7 @@ void test_close_during_cross_shard_join()
         while (!ghost)
         {
             const std::vector<std::size_t> before = session_counts(host.backend());
-            auto c = std::make_unique<lobby_client>(host.port());
+            auto c = std::make_unique<lobby_client>(client_io, host.port());
             c->open();
             if (new_session_shard(host.backend(), before) != 3)
             {
@@ -680,7 +702,7 @@ void test_linger_end_after_abandoned_join()
 {
     constexpr std::int32_t ROOM = 3; // owned by shard 3 / 샤드 3이 맡는다
     chat_host host(host_options());
-    lobby_client p(host.port());
+    lobby_client p(client_io, host.port());
     p.open();
     login(p, "p");
     join_ok(p, ROOM, 1);
@@ -691,7 +713,7 @@ void test_linger_end_after_abandoned_join()
     while (!ghost)
     {
         before = session_counts(host.backend());
-        auto c = std::make_unique<lobby_client>(host.port());
+        auto c = std::make_unique<lobby_client>(client_io, host.port());
         c->open();
         shard = new_session_shard(host.backend(), before);
         if (shard != 3)

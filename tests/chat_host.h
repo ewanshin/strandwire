@@ -5,7 +5,7 @@
 // chat_shared::attach, start). Clients connect to port() with lobby_client (tests/lobby_client.h).
 //
 //   chat_host_options o;  o.threads = 4;  o.linger = 300ms;  o.chat.max_members = 3;
-//   chat_host host(o);    lobby_client c(host.port());       host.backend().shard(i).session_count();
+//   chat_host host(o);    lobby_client c(io, host.port());   host.backend().shard(i).session_count();
 //
 // The backend's logger runs from the constructor to the destructor, so only one host at a time.
 //
@@ -14,7 +14,7 @@
 // chat_shared::attach, start). 클라이언트는 lobby_client(tests/lobby_client.h)로 port()에 연결한다.
 //
 //   chat_host_options o;  o.threads = 4;  o.linger = 300ms;  o.chat.max_members = 3;
-//   chat_host host(o);    lobby_client c(host.port());       host.backend().shard(i).session_count();
+//   chat_host host(o);    lobby_client c(io, host.port());   host.backend().shard(i).session_count();
 //
 // 뒷단의 로거가 생성자부터 소멸자까지 돌므로 한 번에 host 하나만 둔다.
 

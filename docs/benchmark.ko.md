@@ -480,7 +480,7 @@ tools/bench_gateway.sh --mode chat --rooms 10 --sessions 1000 --clients 8 --thre
 | 항목 | 값 |
 |---|---|
 | 날짜 | 2026-12-27 |
-| 커밋 | strandwire `9cf4888`, wirecore `809cbf1`, 프리셋 `linux-release` |
+| 커밋 | strandwire `9cf4888`(서버, 클라이언트), `744a3ae`의 `tools/bench_gateway.sh`, wirecore `809cbf1`, 프리셋 `linux-release` |
 | OS | WSL2의 Ubuntu 22.04.5 LTS, kernel 6.18 |
 | CPU | Intel Core i9-13900HX: 스레드 2개인 P-core 8개, E-core 16개, 논리 CPU 32개 |
 | 메모리 | WSL2에 15.5 GB |

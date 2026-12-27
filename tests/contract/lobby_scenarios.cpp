@@ -77,12 +77,16 @@ void pause_for(std::chrono::milliseconds d)
     }
 }
 
+// Shared by every client: the scenarios run on one thread (tests/lobby_client.h).
+// 모든 클라이언트가 함께 쓴다. 시나리오는 한 스레드에서 돈다(tests/lobby_client.h).
+asio::io_context client_io;
+
 // One client with its LOBBY tunnel open, and its login.
 // LOBBY 터널을 연 클라이언트 하나와 그 로그인.
 struct user
 {
     explicit user(std::uint16_t port)
-        : net(port)
+        : net(client_io, port)
     {
         net.open();
     }
