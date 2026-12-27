@@ -1,0 +1,8 @@
+wirecore 서브모듈과 그 third-party 라이브러리 위에서 빌드함
+
+asio, protobuf, spdlog 서브모듈을 third_party/wirecore로 바꾼다. CMake는 wirecore를 추가하고 Visual Studio
+props는 wirecore의 props를 import한다. strandwire.sln에 wirecore 프로젝트를 넣는다. LogLib와 ProtoLib는 기존
+GUID가 wirecore_logging, wirecore_proto와 같아서 새 GUID를 쓴다. tools/build_protobuf.ps1은 wirecore의 스크립트로
+대체한다. CI는 서브모듈을 재귀로 받는다. 서버 코드는 바뀌지 않는다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
