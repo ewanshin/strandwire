@@ -1,0 +1,12 @@
+gateway 쌍을 측정하고 2a 단계 문서를 씀
+
+bench_gateway.sh에 --mode chat(ChatServer, 고정 방 또는 임의의 방)과 gateway, 뒷단의 dropped_batches 열을
+더했다. link stats 줄이 남도록 gateway의 기본 로그 레벨을 info로 바꿨다.
+
+docs/benchmark에 1-3단계를 기록했다. 모든 실행에서 dropped_batches는 0이었다. 초당 960k까지 gateway +
+ChatServer는 단일 서버가 전달하는 만큼 전달하고, CPU는 1.1에서 1.7배를 쓴다. window 8, gateway 스레드 4개의
+echo는 코드가 wirecore로 옮겨지기 전의 빌드보다 13 % 낮다. 프로파일하지 않았다.
+
+docs/architecture, protocol, build에 두 프로세스, linger, link 과부하 한계를 적었다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
