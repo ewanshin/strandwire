@@ -131,7 +131,7 @@ Other rules:
 
 - A client that receives SHIFT only updates its table and uses the new sid in later DATA.
 - If a DATA sid differs from the bound value, the server logs it and routes by the bound value. The tunnel table is the source of truth.
-- Behind the gateway, tunnel behaviour (the first DATA opens a closed tunnel, reattach within the linger time) is wirecore's: `third_party/wirecore/docs/protocol.md` section 5.
+- Behind the gateway, tunnel behaviour (the first DATA opens a closed tunnel, reattach within the linger time) is wirecore's: `third_party/wirecore/docs/protocol.md` sections 5 (tunnels) and 17.2 (linger).
 
 ## 6. Server sid (64 bits)
 

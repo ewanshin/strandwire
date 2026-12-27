@@ -131,7 +131,7 @@ CONNECT는 다음 두 조건이 모두 맞을 때 수락한다:
 
 - SHIFT를 받은 클라이언트는 테이블만 갱신하고 이후 DATA에 새 sid를 쓴다.
 - DATA의 sid가 바인딩된 값과 다르면 서버는 로그를 남기고 바인딩된 값으로 라우팅한다. 터널 테이블이 기준이다.
-- gateway 뒤의 터널 동작(닫힌 터널은 첫 DATA가 연다, linger 시간 안의 다시 붙기)은 wirecore의 것이다: `third_party/wirecore/docs/protocol.md` 5절.
+- gateway 뒤의 터널 동작(닫힌 터널은 첫 DATA가 연다, linger 시간 안의 다시 붙기)은 wirecore의 것이다: `third_party/wirecore/docs/protocol.md` 5절(터널)과 17.2절(linger).
 
 ## 6. 서버 sid (64비트)
 
