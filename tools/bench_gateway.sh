@@ -123,6 +123,8 @@ case "$mode" in
             not_for --window "--mode idle"
             not_for --payload-bytes "--mode idle"
             not_for --interval-ms "--mode idle"
+        elif [ "$window" != 0 ]; then
+            not_for --interval-ms "a closed loop (--window > 0)"
         fi
         ;;
 esac
@@ -584,7 +586,7 @@ case "$mode" in
             header="$header rooms=$rooms chats_per_room=$chats_per_room"
         fi
         ;;
-    idle) ;;
+    idle) header="$header shard_hash=${shard_hash:-default}" ;;
     *)
         header="$header window=$window payload_bytes=$payload"
         [ "$window" != 0 ] || header="$header interval_ms=$interval"
