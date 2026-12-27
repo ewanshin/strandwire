@@ -10,13 +10,16 @@ OS별로 CMake 또는 Visual Studio 솔루션으로 빌드하는 법과 서버, 
 
 ## 빌드
 
+strandwire의 서브모듈은 `third_party/wirecore` 하나다. third-party 라이브러리는 wirecore의 서브모듈이므로 `--recursive`로
+받는다.
+
 요구 사항: CMake 3.21+, Ninja, C++20 컴파일러(MSVC 2022+, GCC 11+, Clang 14+).
 
 CMake 최소 버전은 3.21로 고정한다. Ubuntu 22.04 LTS에 기본으로 들어 있는 CMake(3.22)로 빌드되게 하기 위해서다.
 3.25 이후 기능(`add_subdirectory(... SYSTEM)`, 프리셋 스키마 4+)은 쓰지 않는다.
 
 ```
-git submodule update --init
+git submodule update --init --recursive
 cmake --preset windows-msvc        # or linux / macos
 cmake --build --preset windows-msvc
 ctest --preset windows-msvc
@@ -26,7 +29,8 @@ ctest --preset windows-msvc
 - 이 프리셋들은 Debug로 빌드한다. 각각 이름 뒤에 `-release`를 붙인 Release 짝이 있다: `windows-msvc-release`,
   `linux-release`, `macos-release`. 성능은 이것으로 잰다.
 - 테스트 하나만: `ctest --preset windows-msvc -R smoke_test --output-on-failure`.
-- 첫 빌드는 protobuf와 protoc를 소스에서 컴파일한다. 약 180개 타깃, 몇 분이 더 걸린다.
+- 첫 빌드는 protobuf, protoc, libzmq를 소스에서 컴파일한다. 몇 분이 더 걸린다.
+- CMake 빌드는 wirecore의 `EchoServer`와 `GatewayServer`도 빌드한다.
 - CMake 4에서 나오는 protobuf의 `cmake_minimum_required` deprecation 경고는 무해하다.
 
 ### Windows (CMake)
@@ -70,7 +74,7 @@ tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
 cd <repo>
 export PATH="/opt/homebrew/bin:$PATH"
 git fetch origin && git reset --hard origin/<branch>
-git submodule update --init --depth 1
+git submodule update --init --recursive --depth 1
 cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 ```
 
@@ -89,39 +93,47 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 
 일상적인 Windows 개발은 루트의 `strandwire.sln`으로 한다. CMake가 생성하지 않고 손으로 관리한다.
 
-- 9개 프로젝트: `LogLib`, `ProtoLib`, `ServerLib`, `NetworkServer`, `NetworkClient`, `DummyClient`,
+- strandwire 프로젝트 9개: `LogLib`, `ProtoLib`, `ServerLib`, `NetworkServer`, `NetworkClient`, `DummyClient`,
   `wire_test`, `smoke_test`, `app_test`.
+- wirecore 프로젝트 9개: `wirecore_logging`, `wirecore_link`, `wirecore_proto`, `wirecore_backend`,
+  `wirecore_echo`, `EchoServer`, `wirecore_gateway`, `wirecore_app`, `GatewayServer`.
 - 구성 `Debug|x64` / `Release|x64`, 툴셋 v143.
 - vcxproj 파일은 각 소스 폴더에 있다. 출력: `build\vs\<Configuration>\bin\`.
 
-**새 PC에서는 먼저 protobuf를 한 번 설치한다.** protobuf 서브모듈 버전을 바꾼 뒤에도 다시 실행한다.
+**새 PC에서는 먼저 wirecore의 스크립트로 protobuf와 libzmq를 한 번 설치한다.** wirecore의 protobuf나 libzmq
+버전이 바뀌면 다시 실행한다.
 
 ```
-powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1
+powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_protobuf.ps1
+powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_zmq.ps1
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" strandwire.sln /m /p:Configuration=Debug /p:Platform=x64
 .\build\vs\Debug\bin\smoke_test.exe
 ```
 
-- 스크립트는 PATH의 `cmake`를 쓴다. `cmake`가 PATH에 없으면 "Developer PowerShell for VS 2022"에서 실행한다.
+- 두 스크립트는 PATH의 `cmake`를 쓴다. `cmake`가 PATH에 없으면 "Developer PowerShell for VS 2022"에서 실행한다.
 - 빌드한 실행 파일이 떠 있으면 그 구성의 링크가 `LNK1104`나 `LNK1201`로 실패한다. 먼저 끝낸다.
 
-protobuf:
+protobuf와 libzmq:
 
-- 솔루션은 protobuf를 빌드하지 않는다. 설치된 결과물을 링크한다.
-- 스크립트는 Debug와 Release를 `third_party\_install\protobuf\<Configuration>\`에 설치한다
-  (`bin\protoc.exe`, `lib\libprotobuf(d).lib`, `include\`).
-- 설치본이 없으면 `ProtoLib` 빌드가 스크립트를 실행하라는 메시지와 함께 실패한다.
-- 설치 폴더와 `third_party\_build\`는 gitignore되어 있다.
+- 솔루션은 이것들을 빌드하지 않는다. 설치된 결과물을 링크한다.
+- 스크립트는 Debug와 Release를 `third_party\wirecore\third_party\_install\`에 설치한다:
+  `protobuf\<Configuration>\`(`bin\protoc.exe`, `lib\libprotobuf(d).lib`, `include\`)와
+  `libzmq\<Configuration>\`(`lib\libzmq.lib`, `include\`).
+- 설치본이 없으면 빌드가 스크립트를 실행하라는 메시지와 함께 실패한다.
+- 설치 폴더와 `third_party\_build\`는 wirecore가 gitignore한다.
 
 설정:
 
 - 공유 설정은 props 파일 두 개에 있다. 값은 루트 `CMakeLists.txt`와 같게 유지한다.
-  - `strandwire.config.props` - 툴셋, 문자 집합, 디버그 런타임. `Microsoft.Cpp.props`보다 먼저 import된다.
-  - `strandwire.props` - include 경로, 전처리기 정의, C++20, `/W4 /utf-8`, 출력 디렉터리,
-    protobuf 경로와 링크.
+  - `strandwire.config.props` - `third_party\wirecore\wirecore.config.props`(툴셋, 문자 집합, 디버그 런타임)를
+    import한다. `Microsoft.Cpp.props`보다 먼저 import된다.
+  - `strandwire.props` - `third_party\wirecore\wirecore.props`(include 경로, 전처리기 정의, C++20,
+    `/W4 /utf-8`, 출력 디렉터리, protobuf와 libzmq 경로와 링크)를 import한다. 저장소 루트 include 경로와
+    `ProtoLib`의 생성 코드 폴더만 더한다.
+- `Directory.Build.props`가 wirecore를 포함한 모든 프로젝트의 출력을 `build\vs\`로 보낸다.
 - 개별 vcxproj에는 컴파일러 옵션을 두지 않는다. props를 고친다.
   유일한 예외는 생성 코드의 경고를 끄는 `ProtoLib.vcxproj`다.
-- protobuf 헤더, 생성 코드 폴더, `third_party\spdlog\include`는 `ExternalIncludePath`에 있어
+- protobuf 헤더, 생성 코드 폴더, `third_party\wirecore\third_party\spdlog\include`는 `ExternalIncludePath`에 있어
   `/W4` 경고에서 제외된다.
 - 경로는 `$(SolutionDir)`가 아니라 props 파일 기준 상대 경로라서 vcxproj 하나만으로도 빌드된다.
 - 미리 컴파일된 헤더는 쓰지 않는다.

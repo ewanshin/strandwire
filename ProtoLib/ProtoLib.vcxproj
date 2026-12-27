@@ -12,7 +12,7 @@
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
-    <ProjectGuid>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</ProjectGuid>
+    <ProjectGuid>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</ProjectGuid>
     <RootNamespace>ProtoLib</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
@@ -55,6 +55,6 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="NetSysCheckProtobuf" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(ProtocExe)')"
-           Text="protobuf is not installed for $(Configuration). Run: powershell -ExecutionPolicy Bypass -File tools\build_protobuf.ps1  (expected $(ProtocExe))" />
+           Text="protobuf is not installed for $(Configuration). Run: powershell -ExecutionPolicy Bypass -File $(WirecoreToolsHint)build_protobuf.ps1  (expected $(ProtocExe))" />
   </Target>
 </Project>

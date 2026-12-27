@@ -64,15 +64,16 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
   - `console.h` - 콘솔 UTF-8 입출력 헬퍼와 ESC 키 감시. `main.cpp` 파일에서만 include한다.
   - `os_limits.h` - OS가 서버에 거는 한도(listen 큐 상한). 플랫폼 분기는 `console.h` 말고는 여기뿐이다.
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - 손으로 관리하는 VS 솔루션과 공유 속성 시트.
-- `tools/build_protobuf.ps1` - VS 솔루션용 protobuf를 `third_party/_install/`에 설치한다.
 - `tools/publish_public.sh` - 공개 저장소용 `public-en` 브랜치를 만든다.
 - `tools/bench.sh` - 스레드 수 × 세션 수 × 클라이언트 프로세스 수 조합마다 `NetworkServer`와 `DummyClient`를 돌려
   Markdown 표를 출력한다(`docs/benchmark.ko.md`).
 - `.github/workflows/ci.yml` - 세 OS에서 GitHub Actions 빌드와 테스트(`docs/build.ko.md`, "GitHub Actions").
-- `third_party/` - git 서브모듈 셋.
-  - `asio` - 헤더는 `third_party/asio/include/`.
-  - `protobuf` - 태그 `v3.21.12`.
-  - `spdlog` - 태그 `v1.17.0`, header-only로 사용.
+- `third_party/wirecore` - git 서브모듈 하나. 공용 서버 코드와 third-party 라이브러리를 담는다. VS 솔루션용
+  설치 스크립트는 그 `tools/`에 있다.
+  - `third_party/asio` - 헤더는 `include/`.
+  - `third_party/protobuf` - 태그 `v3.21.12`.
+  - `third_party/spdlog` - 태그 `v1.17.0`, header-only로 사용.
+  - `third_party/libzmq` - 태그 `v4.3.5`.
 - `docs/protocol.ko.md` - **프로토콜의 기준 문서.** 바이트 배치, 상수, 메시지와 msgid, 에러 코드, 흐름, 바이트 예시,
   다른 언어로 클라이언트를 쓸 때의 체크리스트(1-12절), 설계 결정과 변경 가이드(13-16절).
   `wire_test`의 `test_documented_examples`가 예시를 구현과 대조한다.

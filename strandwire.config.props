@@ -1,20 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Stage 1 of the shared Visual Studio settings. Every vcxproj imports this between
-  Microsoft.Cpp.Default.props and Microsoft.Cpp.props, because the toolset and runtime
-  flavour must be known before Microsoft.Cpp.props is evaluated.
-  Compile/link settings live in strandwire.props (stage 2).
+  Stage 1 of the Visual Studio settings of strandwire's own projects. Every strandwire vcxproj imports this between
+  Microsoft.Cpp.Default.props and Microsoft.Cpp.props. The values come from wirecore.config.props.
+  Compile/link settings are in strandwire.props (stage 2).
+
+  strandwire 자체 프로젝트의 Visual Studio 설정 1단계. strandwire의 모든 vcxproj가 Microsoft.Cpp.Default.props와
+  Microsoft.Cpp.props 사이에서 이 파일을 import한다. 값은 wirecore.config.props에서 온다. 컴파일/링크 설정은
+  strandwire.props(2단계)에 있다.
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <PropertyGroup Label="Configuration">
-    <PlatformToolset>v143</PlatformToolset>
-    <CharacterSet>MultiByte</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Label="Configuration" Condition="'$(Configuration)'=='Debug'">
-    <UseDebugLibraries>true</UseDebugLibraries>
-  </PropertyGroup>
-  <PropertyGroup Label="Configuration" Condition="'$(Configuration)'=='Release'">
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)third_party\wirecore\wirecore.config.props" />
 </Project>

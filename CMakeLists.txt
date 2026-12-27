@@ -2,53 +2,35 @@
 cmake_minimum_required(VERSION 3.21)
 project(strandwire LANGUAGES CXX)
 
+# wirecore sets these only for its own folder, so strandwire sets them again for its targets.
+# wirecore는 이 값을 자기 폴더에만 적용한다. 그래서 strandwire 타깃용으로 다시 설정한다.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/asio/include/asio.hpp)
-  message(FATAL_ERROR "asio submodule is missing. Run: git submodule update --init")
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wirecore/CMakeLists.txt)
+  message(FATAL_ERROR "wirecore submodule is missing. Run: git submodule update --init --recursive")
 endif()
 
+# An imported target is visible only in the folder that finds it and below, so wirecore's find_package is not enough
+# for LogLib.
+#
+# imported 타깃은 찾은 폴더와 그 아래에서만 보인다. 그래서 wirecore의 find_package만으로는 LogLib에 부족하다.
 find_package(Threads REQUIRED)
 
-add_library(asio INTERFACE)
-target_include_directories(asio INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/asio/include)
-target_compile_definitions(asio INTERFACE ASIO_STANDALONE ASIO_NO_DEPRECATED)
-target_link_libraries(asio INTERFACE Threads::Threads)
-if(WIN32)
-  target_compile_definitions(asio INTERFACE _WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_link_libraries(asio INTERFACE ws2_32 mswsock)
-endif()
-
-# protobuf 3.21.12 (last series without the Abseil dependency), full runtime, built from the
-# submodule. The hand-maintained Visual Studio solution does not use this; it links the copy
-# installed by tools/build_protobuf.ps1.
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/protobuf/CMakeLists.txt)
-  message(FATAL_ERROR "protobuf submodule is missing. Run: git submodule update --init")
-endif()
-set(protobuf_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
-set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
-set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(protobuf_MSVC_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/protobuf EXCLUDE_FROM_ALL)
-# Treat protobuf's headers as system headers for everything that links it, so their warnings
-# stay out of our /W4 and -Wall -Wextra builds. (add_subdirectory(... SYSTEM) would do this but
-# needs CMake 3.25.)
-get_target_property(_protobuf_includes libprotobuf INTERFACE_INCLUDE_DIRECTORIES)
-set_target_properties(libprotobuf PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_protobuf_includes}")
+# The shared server code and every third-party library (wirecore::asio, protobuf::libprotobuf, protobuf::protoc,
+# spdlog's headers). It also builds EchoServer and GatewayServer.
+#
+# 공용 서버 코드와 모든 third-party 라이브러리다(wirecore::asio, protobuf::libprotobuf, protobuf::protoc,
+# spdlog 헤더). EchoServer와 GatewayServer도 여기서 빌드한다.
+add_subdirectory(third_party/wirecore)
 
 add_library(netsys_options INTERFACE)
 if(MSVC)
   target_compile_options(netsys_options INTERFACE /W4 /utf-8 /EHsc)
 else()
   target_compile_options(netsys_options INTERFACE -Wall -Wextra)
-endif()
-
-if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/spdlog/include/spdlog/spdlog.h)
-  message(FATAL_ERROR "spdlog submodule is missing. Run: git submodule update --init")
 endif()
 
 add_subdirectory(common)

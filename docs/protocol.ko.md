@@ -487,7 +487,7 @@ W2(중복 길이 필드)는 제거되었다. 번호만 남아 있다.
 
 | # | 항목 | 결정 | 이유 |
 |---|---|---|---|
-| P1 | 가져오기 | git submodule `third_party/protobuf`, 태그 `v3.21.12` (`v21.12`와 같은 커밋) | asio와 같은 방식. 오프라인 빌드가 된다 |
+| P1 | 가져오기 | wirecore의 git submodule `third_party/protobuf`, 태그 `v3.21.12` (`v21.12`와 같은 커밋) | asio와 같은 방식. 오프라인 빌드가 된다 |
 | P2 | 버전 | 3.21.x | Abseil 의존이 없는 마지막 시리즈. 22+는 Abseil도 빌드해야 하고 링크 대상이 수십 개 늘어나 손으로 관리하는 VS 솔루션에 맞지 않는다. proto2 완전 지원. 지원이 끝난 시리즈라는 점은 감수한다 |
 | P3 | 런타임 | full (`libprotobuf`) | `DebugString()`과 리플렉션으로 패킷 로그와 테스트 진단이 쉽다. 서버와 데스크톱 클라이언트에는 크기가 문제가 아니다. lite는 와이어 형식이 같으므로 모바일 C++ 클라이언트는 나중에 lite를 쓸 수 있다 |
 | P4 | 메시지 범위 | 채팅 메시지만 (`ProtoLib/chat.proto`, `ProtoLib/error_code.proto`) | 인증, 계정, DB는 범위 밖이다 |

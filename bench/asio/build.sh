@@ -15,7 +15,7 @@ case "$(uname -s)" in
 esac
 cxx="${CXX:-c++}"
 
-for f in "$build/ProtoLib/gen/chat.pb.h" "$build/ProtoLib/libProtoLib.a" "$build/third_party/protobuf/libprotobuf.a"; do
+for f in "$build/ProtoLib/gen/chat.pb.h" "$build/ProtoLib/libProtoLib.a" "$build/third_party/wirecore/third_party/protobuf/libprotobuf.a"; do
     if [ ! -f "$f" ]; then
         echo "missing $f: build the Release preset first" >&2
         exit 1
@@ -24,7 +24,7 @@ done
 
 mkdir -p "$build/bench"
 "$cxx" -std=c++20 -O2 -DNDEBUG -DASIO_STANDALONE -DASIO_NO_DEPRECATED \
-    -I "$root/third_party/asio/include" -I "$build/ProtoLib/gen" -isystem "$root/third_party/protobuf/src" \
-    "$root/bench/asio/main.cpp" "$build/ProtoLib/libProtoLib.a" "$build/third_party/protobuf/libprotobuf.a" \
+    -I "$root/third_party/wirecore/third_party/asio/include" -I "$build/ProtoLib/gen" -isystem "$root/third_party/wirecore/third_party/protobuf/src" \
+    "$root/bench/asio/main.cpp" "$build/ProtoLib/libProtoLib.a" "$build/third_party/wirecore/third_party/protobuf/libprotobuf.a" \
     -pthread -o "$build/bench/asio_chat"
 echo "built $build/bench/asio_chat"

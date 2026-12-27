@@ -35,10 +35,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LogLib\LogLib.vcxproj">
-      <Project>{514954BF-E047-4AD8-984C-0732ADA25F86}</Project>
+      <Project>{C3A1F0B2-6E4D-4A19-9B57-2D8E41F7A6C3}</Project>
     </ProjectReference>
     <ProjectReference Include="..\ProtoLib\ProtoLib.vcxproj">
-      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+      <Project>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -487,7 +487,7 @@ W2 (duplicate length field) was removed; only its number remains.
 
 | # | Item | Decision | Reason |
 |---|---|---|---|
-| P1 | Obtaining it | git submodule `third_party/protobuf`, tag `v3.21.12` (same commit as `v21.12`) | Same approach as asio. Offline builds work |
+| P1 | Obtaining it | wirecore's git submodule `third_party/protobuf`, tag `v3.21.12` (same commit as `v21.12`) | Same approach as asio. Offline builds work |
 | P2 | Version | 3.21.x | The last series without the Abseil dependency. 22+ must build Abseil too and adds dozens of link targets, which does not fit a hand-maintained VS solution. Full proto2 support. Being an end-of-life series is accepted |
 | P3 | Runtime | full (`libprotobuf`) | `DebugString()` and reflection make packet logs and test diagnostics easy. Size is not an issue for a server and desktop clients. lite shares the wire format, so a mobile C++ client could use lite later |
 | P4 | Message scope | Chat messages only (`ProtoLib/chat.proto`, `ProtoLib/error_code.proto`) | Authentication, accounts and DB are out of scope |

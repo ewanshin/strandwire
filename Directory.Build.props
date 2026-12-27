@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSBuild imports this into every project under this folder, wirecore's projects included. wirecore's vcxproj files
+  import only wirecore.props, so the output root has to be set here: all of strandwire.sln builds into build\vs\.
+  The tools hint makes wirecore's "not installed" errors name the scripts from strandwire's root.
+
+  MSBuild는 이 폴더 아래의 모든 프로젝트에 이 파일을 import한다. wirecore의 프로젝트도 포함된다. wirecore의 vcxproj는
+  wirecore.props만 import하므로 출력 루트를 여기서 정한다. strandwire.sln 전체가 build\vs\에 빌드된다.
+  tools 힌트는 wirecore의 "설치되지 않았다" 오류가 스크립트 경로를 strandwire 루트 기준으로 쓰게 한다.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <WirecoreOutRoot Condition="'$(WirecoreOutRoot)'==''">$(MSBuildThisFileDirectory)build\vs\</WirecoreOutRoot>
+    <WirecoreToolsHint Condition="'$(WirecoreToolsHint)'==''">third_party\wirecore\tools\</WirecoreToolsHint>
+  </PropertyGroup>
+</Project>

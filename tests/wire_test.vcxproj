@@ -30,7 +30,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ProtoLib\ProtoLib.vcxproj">
-      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+      <Project>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

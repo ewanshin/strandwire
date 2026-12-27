@@ -69,15 +69,16 @@ There are 9 projects (build targets). Other folders and files:
     ones outside `console.h`.
 - `strandwire.sln`, `strandwire.props`, `strandwire.config.props` - the hand-maintained VS solution and its
   shared property sheets.
-- `tools/build_protobuf.ps1` - installs protobuf for the VS solution into `third_party/_install/`.
 - `tools/publish_public.sh` - builds the `public-en` branch for the public repository.
 - `tools/bench.sh` - runs `NetworkServer` and `DummyClient` for every threads × sessions × client processes
   combination and prints a Markdown table (`docs/benchmark.md`).
 - `.github/workflows/ci.yml` - GitHub Actions build and test on three OSes (`docs/build.md`, "GitHub Actions").
-- `third_party/` - three git submodules.
-  - `asio` - headers in `third_party/asio/include/`.
-  - `protobuf` - tag `v3.21.12`.
-  - `spdlog` - tag `v1.17.0`, used header-only.
+- `third_party/wirecore` - the one git submodule. It holds the shared server code and the third-party
+  libraries. The install scripts for the VS solution are in its `tools/`.
+  - `third_party/asio` - headers in `include/`.
+  - `third_party/protobuf` - tag `v3.21.12`.
+  - `third_party/spdlog` - tag `v1.17.0`, used header-only.
+  - `third_party/libzmq` - tag `v4.3.5`.
 - `docs/protocol.md` - **the reference for the protocol.** Byte layout, constants, messages and msgids, error codes,
   flow, byte examples, a checklist for clients in other languages (sections 1-12), design decisions and the change
   guide (sections 13-16). `test_documented_examples` in `wire_test` checks the examples against the implementation.

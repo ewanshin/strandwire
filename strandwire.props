@@ -1,67 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Stage 2 of the shared Visual Studio settings. Every vcxproj imports this in its
-  PropertySheets group. Keep these values in step with the root CMakeLists.txt
-  (include paths, preprocessor definitions, language standard, warning level).
-  Paths are anchored on this file, not on $(SolutionDir), so a vcxproj also builds alone.
+  Stage 2 of the Visual Studio settings of strandwire's own projects. Every strandwire vcxproj imports this in its
+  PropertySheets group. The shared settings come from wirecore.props. Only strandwire's additions are here.
+  Keep them in step with the root CMakeLists.txt. The output root is set in Directory.Build.props.
+
+  strandwire 자체 프로젝트의 Visual Studio 설정 2단계. strandwire의 모든 vcxproj가 PropertySheets 그룹에서 이 파일을
+  import한다. 공용 설정은 wirecore.props에서 온다. 여기에는 strandwire가 더하는 것만 있다. 이 값들은 루트
+  CMakeLists.txt와 맞춘다. 출력 루트는 Directory.Build.props에서 정한다.
 -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildThisFileDirectory)third_party\wirecore\wirecore.props" />
+
   <PropertyGroup>
-    <NetSysRoot>$(MSBuildThisFileDirectory)</NetSysRoot>
-    <OutDir>$(NetSysRoot)build\vs\$(Configuration)\bin\</OutDir>
-    <IntDir>$(NetSysRoot)build\vs\$(Configuration)\obj\$(ProjectName)\</IntDir>
-    <!-- protobuf installed by tools\build_protobuf.ps1 (not built by this solution). -->
-    <ProtobufDir>$(NetSysRoot)third_party\_install\protobuf\$(Configuration)\</ProtobufDir>
-    <ProtocExe>$(ProtobufDir)bin\protoc.exe</ProtocExe>
     <!-- Code generated from ProtoLib\*.proto. Shared by both configurations. -->
-    <NetSysGenDir>$(NetSysRoot)build\vs\gen\</NetSysGenDir>
-    <!-- External include dirs: warnings from these headers are suppressed (see ExternalWarningLevel). -->
-    <!-- spdlog is header-only and included only by LogLib\logger.cpp. -->
-    <ExternalIncludePath>$(ProtobufDir)include;$(NetSysGenDir);$(NetSysRoot)third_party\spdlog\include;$(ExternalIncludePath)</ExternalIncludePath>
-    <LibraryPath>$(ProtobufDir)lib;$(LibraryPath)</LibraryPath>
+    <!-- ProtoLib\*.proto에서 생성한 코드. 두 구성이 함께 쓴다. -->
+    <NetSysGenDir>$(MSBuildThisFileDirectory)build\vs\gen\</NetSysGenDir>
+    <ExternalIncludePath>$(NetSysGenDir);$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
 
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(NetSysRoot);$(NetSysRoot)third_party\asio\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>ASIO_STANDALONE;ASIO_NO_DEPRECATED;_WIN32_WINNT=0x0A00;WIN32_LEAN_AND_MEAN;NOMINMAX;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <LanguageStandard>stdcpp20</LanguageStandard>
-      <ConformanceMode>true</ConformanceMode>
-      <WarningLevel>Level4</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <!-- strandwire's root, before wirecore's, for "ServerLib/session.h". -->
+      <!-- "ServerLib/session.h"를 위한 strandwire 루트. wirecore 루트보다 앞선다. -->
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>ws2_32.lib;mswsock.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
-  </ItemDefinitionGroup>
-
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
-    <ClCompile>
-      <Optimization>Disabled</Optimization>
-      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <Link>
-      <AdditionalDependencies>libprotobufd.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
-  </ItemDefinitionGroup>
-
-  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
-    <ClCompile>
-      <Optimization>MaxSpeed</Optimization>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-    <Link>
-      <AdditionalDependencies>libprotobuf.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <EnableCOMDATFolding>true</EnableCOMDATFolding>
-      <OptimizeReferences>true</OptimizeReferences>
-    </Link>
   </ItemDefinitionGroup>
 </Project>

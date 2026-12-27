@@ -59,7 +59,7 @@
     <!-- Build order only (chat.pb.h must exist). ProtoLib.lib is not merged into ServerLib.lib;
          every executable references ProtoLib itself. -->
     <ProjectReference Include="..\ProtoLib\ProtoLib.vcxproj">
-      <Project>{A964BDA8-1DDD-40A2-96B4-E3F0694E282D}</Project>
+      <Project>{D7B29E54-0F8A-4C36-A1D4-5E9C7B3F2A81}</Project>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>

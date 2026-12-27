@@ -241,7 +241,8 @@ ModelManifest.xml
 # FAKE - F# Make
 .fake/
 
-# Locally built third-party artifacts (see tools/build_protobuf.ps1)
+# Old local third-party builds. wirecore keeps its own under third_party/wirecore/third_party/.
+# 예전 로컬 third-party 빌드. wirecore는 자기 것을 third_party/wirecore/third_party/ 아래에 둔다.
 third_party/_install/
 third_party/_build/
 
