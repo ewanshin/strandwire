@@ -1,0 +1,9 @@
+gateway용 클라이언트와 gateway 벤치마크 스크립트를 옮겨 옴
+
+NetworkClient와 DummyClient는 이제 wirecore 라이브러리와 ProtoLib을 쓴다.
+DummyClient에 echo, idle 모드와 --room-size N을 더했다. --room-size N은 세션 N개씩을
+고정된 방 하나에 둔다. dummy_client_test가 옵션을 확인한다.
+tools/bench_gateway.sh는 Linux에서 GatewayServer를 EchoServer와 함께 측정한다.
+check_vs_sync는 프로젝트 폴더 밖의 소스를 받아들인다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
