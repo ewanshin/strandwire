@@ -1,0 +1,4 @@
+README 빠른 시작을 wirecore submodule에 맞게 고침
+
+- submodule을 --recursive로 받는다. asio, protobuf, spdlog는 이제 wirecore의 submodule에서 온다.
+- Visual Studio 단계는 wirecore의 build_protobuf.ps1과 build_zmq.ps1을 실행한다.
