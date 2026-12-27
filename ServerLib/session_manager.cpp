@@ -146,18 +146,20 @@ void session_manager::list_rooms(const std::shared_ptr<session>& s, room_list_do
     };
     auto g = std::make_shared<gather>();
     g->pending = shards_.size();
+    const std::uint64_t epoch = s->lobby_epoch();
     for (auto& sh : shards_)
         asio::post(sh->executor(),
-                   [&source = *sh, s, g, done]
+                   [&source = *sh, s, g, epoch, done]
                    {
                        asio::post(s->home().executor(),
-                                  [s, g, done, part = source.room_counts()]
+                                  [s, g, epoch, done, part = source.room_counts()]
                                   {
                                       g->rooms.insert(g->rooms.end(), part.begin(), part.end());
                                       if (--g->pending != 0)
                                           return;
-                                      constexpr auto LOBBY = static_cast<std::uint8_t>(lpn::tunnel::lobby);
-                                      if (!s->is_open() || !s->tunnel_open(LOBBY))
+                                      // asked before the session closed or its LOBBY tunnel was disconnected
+                                      // 세션이 닫히거나 LOBBY 터널이 DISCONNECT되기 전에 물은 것
+                                      if (s->lobby_epoch() != epoch)
                                           return;
                                       std::sort(g->rooms.begin(), g->rooms.end(),
                                                 [](const shard::room_count& a, const shard::room_count& b)

@@ -59,6 +59,24 @@ int failures = 0;
 // 닫은 터널을 다시 열기까지 기다리는 시간
 constexpr std::chrono::milliseconds REOPEN_DELAY{300};
 
+// between two tries of a race
+// 경합을 다시 시도하기 전의 쉼
+constexpr std::chrono::milliseconds SETTLE{15};
+
+// A pause of the same length on every platform. It spins: Windows sleeps in timer ticks of about 15.6 ms, so a sleep
+// there can take two or more times what was asked.
+//
+// 어느 플랫폼에서나 길이가 같은 쉼. spin한다. Windows는 약 15.6 ms의 타이머 tick 단위로 자므로, 거기서는 sleep이
+// 부탁한 것의 두 배 이상 걸릴 수 있다.
+void pause_for(std::chrono::milliseconds d)
+{
+    const auto end = std::chrono::steady_clock::now() + d;
+    while (std::chrono::steady_clock::now() < end)
+    {
+        std::this_thread::yield();
+    }
+}
+
 // One client with its LOBBY tunnel open, and its login.
 // LOBBY 터널을 연 클라이언트 하나와 그 로그인.
 struct user
@@ -234,6 +252,18 @@ std::string noti_text(const message& m)
     }
     const auto n = m.as<chat::room_member_noti>();
     return (n.joined() ? "joined " : "left ") + std::to_string(n.player_id()) + " " + n.name();
+}
+
+// At most one message, the answer M: what may arrive for a request before its tunnel closes.
+// 많아야 답 M 하나. 터널이 닫히기 전에 요청에 대해 올 수 있는 것이다.
+template <class M>
+void expect_at_most_answer(const std::vector<message>& got)
+{
+    EXPECT(got.size() <= 1);
+    for (const message& m : got)
+    {
+        EXPECT(m.is<M>());
+    }
 }
 
 // ---- the reply table ----
@@ -663,15 +693,14 @@ void reopen(const lobby_endpoint& e)
     member(a, b, false);
     send_join(b, 10);
     b.net.disconnect();
+    // the answer to the join may have left before the tunnel closed; nothing else may follow
+    // 입장의 답은 터널이 닫히기 전에 나갔을 수 있다. 그 밖의 것은 오면 안 된다
+    expect_at_most_answer<chat::join_room_res>(b.net.take_queued());
     std::this_thread::sleep_for(REOPEN_DELAY);
     member(a, b, true);
     member(a, b, false);
     b.net.open();
-    // the answer to the join may have left before the tunnel closed
-    // 입장의 답은 터널이 닫히기 전에 나갔을 수 있다
-    while (b.net.try_next(lobby_test::QUIET))
-    {
-    }
+    b.net.expect_quiet();
     EXPECT_EQ(chat_code(b, "still out"), static_cast<int>(nserror::NOT_IN_ROOM));
     EXPECT_EQ(rooms(b), std::string("10:1"));
 
@@ -700,15 +729,18 @@ void reopen_during_join(const lobby_endpoint& e)
     EXPECT_EQ(join(a, 30), 1);
 
     int still_in = 0;
+    // what reached b after a DISCONNECT answer, other than the replies b then asked for
+    // DISCONNECT의 답 뒤에 b에 닿은 것 가운데 b가 그 뒤에 물은 것의 답이 아닌 것
+    std::size_t stray = 0;
     for (int i = 0; i < TRIES; ++i)
     {
         chat::join_room_req req;
         req.set_room_id(30);
-        b.net.send_then_reopen(req);
+        expect_at_most_answer<chat::join_room_res>(b.net.send_then_reopen(req));
         send_chat(b, "in?");
-        // the answer to the join may have left before the tunnel closed
-        // 입장의 답은 터널이 닫히기 전에 나갔을 수 있다
-        if (b.net.wait<chat::chat_res>().error_code_() != nserror::NOT_IN_ROOM)
+        const int code = b.net.wait<chat::chat_res>().error_code_();
+        stray += b.net.take_queued().size();
+        if (code != nserror::NOT_IN_ROOM)
         {
             ++still_in;
             b.net.send(chat::leave_room_req());
@@ -716,14 +748,14 @@ void reopen_during_join(const lobby_endpoint& e)
         }
         // lets the server settle: tries sent back to back hit the race much less often
         // 서버가 가라앉게 둔다. 쉬지 않고 이어 보내면 경합에 훨씬 덜 걸린다
-        std::this_thread::sleep_for(1ms);
+        pause_for(SETTLE);
     }
     EXPECT_EQ(still_in, 0);
-    // join answers that no wait above took
-    // 위의 wait가 가져가지 않은 입장의 답
     while (b.net.try_next(lobby_test::QUIET))
     {
+        ++stray;
     }
+    EXPECT_EQ(stray, std::size_t{0});
 
     // a's notices: b in and out in turn, ending outside
     // a의 알림: b의 입장과 퇴장이 번갈아 오고 퇴장으로 끝난다
@@ -748,6 +780,30 @@ void reopen_during_join(const lobby_endpoint& e)
     EXPECT_EQ(chat_code(a, "alone"), static_cast<int>(nserror::SUCCESS));
     line(a, a, "alone");
     b.net.expect_quiet();
+}
+
+// The same with room_list_req: the list asked before the DISCONNECT may arrive before its answer, never after.
+// No pause between tries: the race is hit often enough without one.
+//
+// room_list_req로 같은 것: DISCONNECT 전에 물은 목록은 그 답보다 먼저 올 수는 있어도 뒤에 오면 안 된다. 시도 사이에
+// 쉬지 않는다. 쉬지 않아도 경합에 충분히 자주 걸린다.
+void reopen_during_room_list(const lobby_endpoint& e)
+{
+    constexpr int TRIES = 3000;
+    user a(e.port, "a");
+    std::size_t stray = 0;
+    for (int i = 0; i < TRIES; ++i)
+    {
+        expect_at_most_answer<chat::room_list_res>(a.net.send_then_reopen(chat::room_list_req()));
+        send_chat(a, "x");
+        EXPECT_EQ(a.net.wait<chat::chat_res>().error_code_(), static_cast<int>(nserror::NOT_IN_ROOM));
+        stray += a.net.take_queued().size();
+    }
+    while (a.net.try_next(lobby_test::QUIET))
+    {
+        ++stray;
+    }
+    EXPECT_EQ(stray, std::size_t{0});
 }
 
 // ---- message-level errors ----
@@ -820,6 +876,7 @@ int run_lobby_scenarios(const lobby_endpoint& e)
         {"ordering", &ordering},
         {"reopen", &reopen},
         {"reopen_during_join", &reopen_during_join},
+        {"reopen_during_room_list", &reopen_during_room_list},
         {"message_errors", &message_errors},
     };
     failures = 0;

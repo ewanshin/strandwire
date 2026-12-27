@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <deque>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -110,8 +111,7 @@ public:
     // CONNECT LOBBY(anycast)와 그 답. 바인딩된 sid를 돌려준다.
     std::uint64_t open()
     {
-        const std::uint64_t anycast = wirecore::lpn::sid{0, 0, LOBBY, 0}.value();
-        send_frame(wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, anycast));
+        send_frame(wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, lobby_anycast()));
         const wirecore::lpn::frame f = read_tunnel_frame(ARRIVE);
         LOBBY_CHECK(f.type == wirecore::lpn::packet_type::connect);
         sid_ = f.server_sid;
@@ -148,27 +148,39 @@ public:
     }
 
     // m, DISCONNECT LOBBY and CONNECT LOBBY in one write, then both answers: the tunnel is open again, and the server
-    // had no pause after m. Messages read meanwhile are kept for next().
+    // had no pause after m. Returns what arrived before the DISCONNECT answer. Whatever arrives after that answer
+    // stays queued: it was sent to a closed or a reopened tunnel.
     //
     // m, DISCONNECT LOBBY, CONNECT LOBBY를 쓰기 한 번에 보내고 두 답을 읽는다. 터널은 다시 열리고, 서버에는 m 뒤에 쉴
-    // 틈이 없다. 그 사이에 읽은 메시지는 next()를 위해 보관한다.
-    void send_then_reopen(const google::protobuf::Message& m)
+    // 틈이 없다. DISCONNECT의 답보다 먼저 온 것을 돌려준다. 그 답 뒤에 온 것은 큐에 남는다. 닫힌 터널이나 다시 연
+    // 터널에 보낸 것이다.
+    std::vector<message> send_then_reopen(const google::protobuf::Message& m)
     {
         std::vector<char> bytes = wirecore::lpn::encode(wirecore::lpn::make_tunnel(
             LOBBY, wirecore::lpn::packet_type::data, sid_, wirecore::lpn::encode_message(m)));
-        const std::uint64_t anycast = wirecore::lpn::sid{0, 0, LOBBY, 0}.value();
         for (const wirecore::lpn::frame& f :
              {wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::disconnect, sid_),
-              wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, anycast)})
+              wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, lobby_anycast())})
         {
             const std::vector<char> more = wirecore::lpn::encode(f);
             bytes.insert(bytes.end(), more.begin(), more.end());
         }
         asio::write(socket_, asio::buffer(bytes));
         LOBBY_CHECK(read_tunnel_frame(ARRIVE).type == wirecore::lpn::packet_type::disconnect);
+        std::vector<message> before = take_queued();
         const wirecore::lpn::frame f = read_tunnel_frame(ARRIVE);
         LOBBY_CHECK(f.type == wirecore::lpn::packet_type::connect);
         sid_ = f.server_sid;
+        return before;
+    }
+
+    // The messages already read and not yet taken, in order. Reads nothing.
+    // 이미 읽었고 아직 가져가지 않은 메시지를 순서대로. 새로 읽지 않는다.
+    std::vector<message> take_queued()
+    {
+        std::vector<message> out(std::make_move_iterator(queued_.begin()), std::make_move_iterator(queued_.end()));
+        queued_.clear();
+        return out;
     }
 
     // A DATA frame with any payload.
@@ -268,6 +280,13 @@ public:
     }
 
 private:
+    // LOBBY anycast: the typed sid every LOBBY server accepts
+    // LOBBY anycast: 모든 LOBBY 서버가 받는, type을 담은 sid
+    static std::uint64_t lobby_anycast()
+    {
+        return wirecore::lpn::sid{0, 0, LOBBY, 0}.value();
+    }
+
     enum class status
     {
         frame,

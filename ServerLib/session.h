@@ -124,6 +124,16 @@ public:
         return open_;
     }
 
+    // names the current binding of the LOBBY tunnel: new when it is disconnected or the session closes. An answer
+    // gathered for an earlier one is dropped.
+    //
+    // LOBBY 터널의 지금 바인딩을 가리킨다. 터널이 DISCONNECT되거나 세션이 닫히면 새로 바뀐다. 이전 바인딩을 위해 모은
+    // 답은 버린다.
+    std::uint64_t lobby_epoch() const noexcept
+    {
+        return lobby_epoch_;
+    }
+
     // Tunnel table: tunnel id -> bound server sid, 0 = closed.
     // 터널 표: 터널 id -> 바인딩된 서버 sid, 0 = 닫힘.
     bool tunnel_open(std::uint8_t tunnel_id) const noexcept;
@@ -235,6 +245,7 @@ private:
     std::int32_t room_id_ = 0;
     lpn::shared_buffer room_left_noti_;
     std::uint64_t join_ticket_ = 0;
+    std::uint64_t lobby_epoch_ = 0;
     // cleared by close(); every loop checks it
     // close()가 지운다. 모든 루프가 이 값을 확인한다
     bool open_ = true;

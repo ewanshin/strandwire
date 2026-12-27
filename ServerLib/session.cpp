@@ -207,7 +207,10 @@ void session::on_disconnect(std::uint8_t tunnel_id, std::uint64_t server_sid)
         // rooms belong to the LOBBY service: closing its tunnel leaves the room
         // 방은 LOBBY 서비스의 것이다. 그 터널을 닫으면 방에서 나간다
         if (tunnel_id == static_cast<std::uint8_t>(lpn::tunnel::lobby))
+        {
+            ++lobby_epoch_;
             manager_.leave_room(*this);
+        }
         send_frame(lpn::make_tunnel(tunnel_id, lpn::packet_type::disconnect, server_sid));
         server_log.info("[session ", id_, "] tunnel ", static_cast<int>(tunnel_id), " closed");
     }
@@ -535,6 +538,7 @@ void session::close(std::string_view reason)
     send_queue_.clear();
     queued_bytes_ = 0;
     tunnels_.fill(0);
+    ++lobby_epoch_;
     manager_.leave_room(*this);
     home_.remove(id_);
     server_log.info("[session ", id_, "] closed: ", reason);
