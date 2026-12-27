@@ -1,0 +1,16 @@
+chat_test가 빠진 퇴장을 잡고 느린 러너에서도 버티게 함
+
+- test_close_during_cross_shard_join은 어떤 대기보다 긴 60초 linger로
+  돈다. 그래서 유령의 퇴장은 detach에서만 올 수 있다. drop_room에서
+  입장 중인 세션의 퇴장을 빼면 이제 테스트가 실패한다. linger가 끝나도
+  더 보내는 것이 없다는 확인은 test_linger_end_after_abandoned_join
+  (linger 300 ms)으로 옮긴다.
+- linger가 끝나기를 기다리는 곳은 정해진 시간을 자지 않고 샤드의 세션
+  수를 폴링한다.
+- test_ordering_join_leave의 talker는 자기 답을 읽는다(chat_res마다 줄
+  하나). 그래서 gateway에 쌓이는 것이 없다.
+- chat_host: 뒷단 세션 timeout 60초(클라이언트가 하트비트를 보내지
+  않는다), link ping 400 ms, 2초 뒤 죽은 것으로 본다.
+- fan_out의 except 키가 방어용이라는 주석을 단다.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
