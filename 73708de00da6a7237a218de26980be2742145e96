@@ -1,0 +1,9 @@
+LOBBY 터널이 DISCONNECT되면 진행 중인 입장을 버림
+
+- 단일 서버는 입장의 답이 온 뒤에만 방에서 나갔다. join_room_req 바로 뒤에 DISCONNECT와 CONNECT를 보내면, 답이
+  돌아올 때 터널이 다시 열려 있어 세션이 방에 남았다.
+- leave_room()이 입장 중인 세션도 내보낸다. 퇴장은 입장을 뒤따라 맡은 샤드로 가므로 다른 멤버는 입장 알림 하나에
+  퇴장 알림 하나를 받는다. ChatLib처럼 join ticket으로 버린 입장의 답을 버린다.
+- 계약 시나리오 reopen_during_join이 join + DISCONNECT + CONNECT를 쓰기 한 번에 보내기를 반복한다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
