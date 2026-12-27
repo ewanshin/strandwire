@@ -152,8 +152,10 @@ public:
         return ctx_;
     }
 
-    // Chat room. Changed only by session_manager (join_room, leave_room); a closing session leaves its room.
-    // 채팅방. session_manager(join_room, leave_room)만 바꾼다. 닫히는 세션은 방에서 나간다.
+    // Chat room. Changed only by session_manager (join_room, leave_room); a closing session, or one whose LOBBY
+    // tunnel is disconnected, leaves its room.
+    // 채팅방. session_manager(join_room, leave_room)만 바꾼다. 닫히는 세션과 LOBBY 터널이 DISCONNECT된 세션은 방에서
+    // 나간다.
     enum class room_status
     {
         none,
@@ -175,6 +177,12 @@ public:
         return room_left_noti_;
     }
     void set_room(room_status status, std::int32_t room_id, lpn::shared_buffer left_noti);
+    // names the last join started, so the answer to an abandoned one is told apart
+    // 마지막으로 시작한 입장을 가리킨다. 그래서 버린 입장의 답을 구별한다
+    std::uint64_t join_ticket() const noexcept
+    {
+        return join_ticket_;
+    }
 
 private:
     // receive loop: read_frame -> on_frame until closed
@@ -226,6 +234,7 @@ private:
     room_status room_status_ = room_status::none;
     std::int32_t room_id_ = 0;
     lpn::shared_buffer room_left_noti_;
+    std::uint64_t join_ticket_ = 0;
     // cleared by close(); every loop checks it
     // close()가 지운다. 모든 루프가 이 값을 확인한다
     bool open_ = true;

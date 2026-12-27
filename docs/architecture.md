@@ -502,8 +502,8 @@ The protocol side (messages, errors, guarantees) is in `docs/protocol.md` sectio
 - Room list: the session's shard posts to every shard. Each posts the (id, count) of the rooms it owns back to the
   session's shard. Only that shard touches the gather state, so it needs no lock and no atomic. The last answer
   sorts the list and sends `room_list_res`, unless the session or its LOBBY tunnel closed in the meantime.
-- `close()` and DISCONNECT of the LOBBY tunnel leave the same way. A session that closes while joining is removed when
-  the owner's answer comes back.
+- `close()` and DISCONNECT of the LOBBY tunnel leave the same way, a join in flight included: the leave follows the
+  join to the owner. A join ticket makes the session drop the answer to an abandoned join, even after a reopen.
 - Cost of one line: one post to the owner (none if it is the sender's shard), one post per other shard with members,
   one queue push per member. Encoded once.
 - A room with members on every shard costs a post to every shard per line. Rooms of at most a few hundred

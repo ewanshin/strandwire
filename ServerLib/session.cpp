@@ -514,6 +514,8 @@ void session::retry_write(std::size_t written)
 // 지우면 마지막 참조가 풀린다. 늦게 온 DATA가 라우팅되지 않도록 터널 표를 비운다.
 void session::set_room(room_status status, std::int32_t room_id, lpn::shared_buffer left_noti)
 {
+    if (status == room_status::joining)
+        ++join_ticket_;
     room_status_ = status;
     room_id_ = room_id;
     room_left_noti_ = std::move(left_noti);

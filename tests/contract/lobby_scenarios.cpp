@@ -659,12 +659,6 @@ void reopen(const lobby_endpoint& e)
     //
     // 입장이 아직 진행 중일 수 있을 때 닫는다. 세션은 결국 방 밖에 있고, 다른 멤버는 입장 알림만큼 퇴장 알림을
     // 받는다
-    //
-    // The tunnel is reopened only after the DISCONNECT is answered and a pause. A reopen sent without waiting, while
-    // the join is unanswered, is not checked here.
-    //
-    // 터널은 DISCONNECT의 답을 받고 잠시 뒤에만 다시 연다. 입장의 답이 없는 동안 기다리지 않고 보낸 재연결은
-    // 여기서 확인하지 않는다.
     EXPECT_EQ(leave_code(b), static_cast<int>(nserror::SUCCESS));
     member(a, b, false);
     send_join(b, 10);
@@ -689,6 +683,71 @@ void reopen(const lobby_endpoint& e)
     f.net.open();
     EXPECT_EQ(chat_code(f, "x"), static_cast<int>(nserror::NOT_LOGGED_IN));
     f.login("f");
+}
+
+// The LOBBY tunnel closed and opened again in the same write as a join, so the join may still be unanswered when the
+// server reads both: the join is abandoned. The login stays, the session is in no room, and a member sees a joined
+// notice with its left notice, or neither. Repeated, because it is a race between the join and the next frames.
+//
+// 입장과 같은 쓰기에서 LOBBY 터널을 닫고 다시 연다. 그래서 서버가 둘을 읽을 때 입장의 답이 아직 없을 수 있다. 그
+// 입장은 버린다. 로그인은 남고, 세션은 어느 방에도 없으며, 멤버는 입장 알림과 퇴장 알림을 짝으로 받거나 둘 다 받지
+// 않는다. 입장과 다음 프레임의 경합이므로 여러 번 한다.
+void reopen_during_join(const lobby_endpoint& e)
+{
+    constexpr int TRIES = 500;
+    user a(e.port, "a");
+    user b(e.port, "b");
+    EXPECT_EQ(join(a, 30), 1);
+
+    int still_in = 0;
+    for (int i = 0; i < TRIES; ++i)
+    {
+        chat::join_room_req req;
+        req.set_room_id(30);
+        b.net.send_then_reopen(req);
+        send_chat(b, "in?");
+        // the answer to the join may have left before the tunnel closed
+        // 입장의 답은 터널이 닫히기 전에 나갔을 수 있다
+        if (b.net.wait<chat::chat_res>().error_code_() != nserror::NOT_IN_ROOM)
+        {
+            ++still_in;
+            b.net.send(chat::leave_room_req());
+            b.net.wait<chat::leave_room_res>();
+        }
+        // lets the server settle: tries sent back to back hit the race much less often
+        // 서버가 가라앉게 둔다. 쉬지 않고 이어 보내면 경합에 훨씬 덜 걸린다
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_EQ(still_in, 0);
+    // join answers that no wait above took
+    // 위의 wait가 가져가지 않은 입장의 답
+    while (b.net.try_next(lobby_test::QUIET))
+    {
+    }
+
+    // a's notices: b in and out in turn, ending outside
+    // a의 알림: b의 입장과 퇴장이 번갈아 오고 퇴장으로 끝난다
+    std::size_t notices = 0;
+    bool in_turn = true;
+    while (const auto m = a.net.try_next(lobby_test::QUIET))
+    {
+        if (!m->is<chat::room_member_noti>())
+        {
+            // a line of b, which is outside the room as far as b knows
+            // b가 알기로는 방 밖에 있는 b의 줄
+            in_turn = false;
+            continue;
+        }
+        const auto n = m->as<chat::room_member_noti>();
+        in_turn = in_turn && n.player_id() == b.id && n.joined() == (notices % 2 == 0);
+        ++notices;
+    }
+    EXPECT(in_turn);
+    EXPECT_EQ(notices % 2, std::size_t{0});
+    EXPECT_EQ(rooms(b), std::string("30:1"));
+    EXPECT_EQ(chat_code(a, "alone"), static_cast<int>(nserror::SUCCESS));
+    line(a, a, "alone");
+    b.net.expect_quiet();
 }
 
 // ---- message-level errors ----
@@ -760,6 +819,7 @@ int run_lobby_scenarios(const lobby_endpoint& e)
         {"pipelined_requests", &pipelined_requests},
         {"ordering", &ordering},
         {"reopen", &reopen},
+        {"reopen_during_join", &reopen_during_join},
         {"message_errors", &message_errors},
     };
     failures = 0;

@@ -57,39 +57,28 @@ void session_manager::join_room(const std::shared_ptr<session>& s, std::int32_t 
                                 lpn::shared_buffer left_noti, room_join_done done)
 {
     s->set_room(session::room_status::joining, room_id, left_noti);
+    const std::uint64_t ticket = s->join_ticket();
     shard& owner = room_owner(room_id);
     const std::uint32_t id = s->id();
     const std::size_t from = s->home().index();
     const std::size_t max_members = s->context().max_room_members;
     asio::post(owner.executor(),
-               [this, &owner, s, room_id, id, from, max_members, joined_noti = std::move(joined_noti),
+               [this, &owner, s, room_id, ticket, id, from, max_members, joined_noti = std::move(joined_noti),
                 left_noti = std::move(left_noti), done]
                {
                    const std::size_t count = owner.room_join(room_id, id, from, max_members, shards_.size());
                    if (count != 0)
                        room_fan_out(owner, room_id, joined_noti, id);
                    asio::post(s->home().executor(),
-                              [this, &owner, s, room_id, id, count, left_noti, done]
+                              [s, room_id, ticket, count, left_noti, done]
                               {
-                                  constexpr auto LOBBY = static_cast<std::uint8_t>(lpn::tunnel::lobby);
-                                  if (!s->is_open() || !s->tunnel_open(LOBBY))
-                                  {
-                                      // Closed, or its LOBBY tunnel closed, while joining. Neither saw a
-                                      // room to leave, so leave here.
-                                      //
-                                      // 입장 중에 닫혔거나 LOBBY 터널이 닫혔다. 어느 쪽도 나갈 방을 보지
-                                      // 못했으므로 여기서 나간다.
-                                      if (s->is_open())
-                                          s->set_room(session::room_status::none, 0, {});
-                                      if (count != 0)
-                                          asio::post(owner.executor(),
-                                                     [this, &owner, room_id, id, left_noti]
-                                                     {
-                                                         if (owner.room_leave(room_id, id))
-                                                             room_fan_out(owner, room_id, left_noti, 0);
-                                                     });
+                                  // Abandoned while joining: the session closed, or its LOBBY tunnel was disconnected
+                                  // (it may be open again by now). leave_room() already told the owner.
+                                  //
+                                  // 입장 중에 버렸다. 세션이 닫혔거나 LOBBY 터널이 DISCONNECT됐다(지금은 다시 열렸을 수
+                                  // 있다). leave_room()이 이미 맡은 샤드에 알렸다.
+                                  if (s->room() != session::room_status::joining || s->join_ticket() != ticket)
                                       return;
-                                  }
                                   if (count == 0)
                                   {
                                       s->set_room(session::room_status::none, 0, {});
@@ -106,12 +95,18 @@ void session_manager::join_room(const std::shared_ptr<session>& s, std::int32_t 
 
 void session_manager::leave_room(session& s)
 {
-    if (s.room() != session::room_status::joined)
+    if (s.room() == session::room_status::none)
         return;
     const std::int32_t room_id = s.room_id();
     const std::uint32_t id = s.id();
     lpn::shared_buffer left_noti = s.room_left_noti();
-    s.home().room_local_remove(room_id, &s);
+    // A join in flight is left too: this post follows the join's to the same owner, so the owner takes the session
+    // out after adding it, and the others get one left notice for its joined notice.
+    //
+    // 진행 중인 입장도 나간다. 이 post는 입장의 post 뒤에 같은 맡은 샤드로 간다. 그래서 맡은 샤드는 세션을 넣은 뒤에
+    // 빼고, 다른 멤버는 입장 알림 하나에 퇴장 알림 하나를 받는다.
+    if (s.room() == session::room_status::joined)
+        s.home().room_local_remove(room_id, &s);
     s.set_room(session::room_status::none, 0, {});
     shard& owner = room_owner(room_id);
     asio::post(owner.executor(),

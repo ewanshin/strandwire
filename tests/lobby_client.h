@@ -147,6 +147,30 @@ public:
         asio::write(socket_, asio::buffer(bytes));
     }
 
+    // m, DISCONNECT LOBBY and CONNECT LOBBY in one write, then both answers: the tunnel is open again, and the server
+    // had no pause after m. Messages read meanwhile are kept for next().
+    //
+    // m, DISCONNECT LOBBY, CONNECT LOBBY를 쓰기 한 번에 보내고 두 답을 읽는다. 터널은 다시 열리고, 서버에는 m 뒤에 쉴
+    // 틈이 없다. 그 사이에 읽은 메시지는 next()를 위해 보관한다.
+    void send_then_reopen(const google::protobuf::Message& m)
+    {
+        std::vector<char> bytes = wirecore::lpn::encode(wirecore::lpn::make_tunnel(
+            LOBBY, wirecore::lpn::packet_type::data, sid_, wirecore::lpn::encode_message(m)));
+        const std::uint64_t anycast = wirecore::lpn::sid{0, 0, LOBBY, 0}.value();
+        for (const wirecore::lpn::frame& f :
+             {wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::disconnect, sid_),
+              wirecore::lpn::make_tunnel(LOBBY, wirecore::lpn::packet_type::connect, anycast)})
+        {
+            const std::vector<char> more = wirecore::lpn::encode(f);
+            bytes.insert(bytes.end(), more.begin(), more.end());
+        }
+        asio::write(socket_, asio::buffer(bytes));
+        LOBBY_CHECK(read_tunnel_frame(ARRIVE).type == wirecore::lpn::packet_type::disconnect);
+        const wirecore::lpn::frame f = read_tunnel_frame(ARRIVE);
+        LOBBY_CHECK(f.type == wirecore::lpn::packet_type::connect);
+        sid_ = f.server_sid;
+    }
+
     // A DATA frame with any payload.
     // 아무 페이로드나 담은 DATA 프레임.
     void send_payload(std::span<const char> payload)

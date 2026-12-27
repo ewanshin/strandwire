@@ -60,23 +60,23 @@ public:
     {
         return *shards_[static_cast<std::uint32_t>(room_id) % shards_.size()];
     }
-    // Called with the member count after the join, or 0 when the room was full. Runs on s's shard, only if s
-    // is still open.
+    // Called with the member count after the join, or 0 when the room was full. Runs on s's shard, only if s did
+    // not abandon the join meanwhile (leave_room()).
     //
-    // 입장 뒤 인원, 방이 가득 찼으면 0과 함께 불린다. s의 샤드에서, s가 아직 열려 있을 때만 실행된다.
+    // 입장 뒤 인원, 방이 가득 찼으면 0과 함께 불린다. s의 샤드에서, 그 사이에 s가 입장을 버리지 않았을 때만
+    // 실행된다(leave_room()).
     using room_join_done = void (*)(session& s, std::int32_t room_id, std::size_t member_count);
-    // s must be in no room. joined_noti goes to the other members on success; left_noti is kept for the
-    // leave, and sent at once if s closed before the answer came back.
+    // s must be in no room. joined_noti goes to the other members on success; left_noti is kept for leave_room().
     //
-    // s는 어느 방에도 없어야 한다. 성공하면 joined_noti가 다른 멤버들에게 간다. left_noti는 퇴장 때를 위해
-    // 보관하고, 답이 오기 전에 s가 닫혔으면 바로 보낸다.
+    // s는 어느 방에도 없어야 한다. 성공하면 joined_noti가 다른 멤버들에게 간다. left_noti는 leave_room()을 위해
+    // 보관한다.
     void join_room(const std::shared_ptr<session>& s, std::int32_t room_id, lpn::shared_buffer joined_noti,
                    lpn::shared_buffer left_noti, room_join_done done);
-    // s leaves its room now: no later room packet reaches it. The owner then drops it and sends the
-    // left_noti given to join_room to the others. Also called by session::close().
+    // s leaves its room now, a join in flight included: no later room packet reaches it. The owner then drops it
+    // and sends the left_noti given to join_room to the others. Also called by session::close().
     //
-    // s는 지금 방에서 나간다. 이후 방 패킷은 s에 닿지 않는다. 그다음 맡은 샤드가 s를 빼고 join_room에 준
-    // left_noti를 다른 멤버들에게 보낸다. session::close()도 부른다.
+    // s는 지금 방에서 나간다. 진행 중인 입장도 버린다. 이후 방 패킷은 s에 닿지 않는다. 그다음 맡은 샤드가 s를
+    // 빼고 join_room에 준 left_noti를 다른 멤버들에게 보낸다. session::close()도 부른다.
     void leave_room(session& s);
     // buf to every member of s's room, s included; dropped if the owner does not count s as a member.
     // s의 방의 모든 멤버에게(s 포함) buf를 보낸다. 맡은 샤드가 s를 멤버로 세지 않으면 버린다.
