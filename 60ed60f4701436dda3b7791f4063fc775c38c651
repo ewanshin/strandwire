@@ -1,0 +1,12 @@
+chat_test를 file descriptor 256개 안에 두고 다시 열기 테스트를 단단히 함
+
+테스트 클라이언트마다 io_context를 하나씩 가져서, 클라이언트 40개인 chat_test가 macOS 셸의 기본 한도
+(ulimit -n 256)를 넘었다. lobby_client는 이제 부르는 쪽의 io_context를 받고, 한 스레드의 클라이언트는 하나를 함께
+쓴다. Linux에서 chat_test가 통과하는 가장 작은 한도가 253에서 171로 내려갔다. 171은 뒷단의 max_sessions 검사가
+요구하는 값이다.
+
+test_reopen_keeps_login은 linger 2초인 자기 host를 쓴다. 그래서 러너가 멈칫해도 시간 창을 놓치지 않는다. linger
+시간이 지나면 로그인이 없어지는 것도 확인한다.
+
+문서: gateway 측정에 쓴 bench_gateway.sh가 어느 것인지 적고, 현재 상태에 2a단계를 더하고, gateway 뒤의 터널
+동작은 wirecore 문서를 가리킨다.
