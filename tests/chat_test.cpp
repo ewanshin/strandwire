@@ -157,6 +157,22 @@ std::size_t new_session_shard(wirecore::backend_server& backend, const std::vect
     fail(__FILE__, __LINE__, "no shard gained a session");
 }
 
+// True once shard `i` holds `n` sessions, within ARRIVE.
+// ARRIVE 안에 샤드 `i`의 세션 수가 `n`이 되면 true.
+bool wait_session_count(wirecore::backend_server& backend, std::size_t i, std::size_t n)
+{
+    const auto end = std::chrono::steady_clock::now() + ARRIVE;
+    while (backend.shard(i).session_count() != n)
+    {
+        if (std::chrono::steady_clock::now() >= end)
+        {
+            return false;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    return true;
+}
+
 std::vector<std::size_t> session_counts(wirecore::backend_server& backend)
 {
     std::vector<std::size_t> out;
@@ -344,12 +360,20 @@ void test_ordering_join_leave()
     std::thread chatter(
         [&]
         {
+            // Closed loop: each line waits for its chat_res, and what came before it is read and dropped, so nothing
+            // piles up toward the gateway's send queue limit.
+            //
+            // 닫힌 고리: 줄마다 자기 chat_res를 기다리고, 그 앞에 온 것은 읽어서 버린다. 그래서 gateway의 송신 큐
+            // 한도 쪽으로 쌓이는 것이 없다.
             chat::chat_req req;
             int n = 0;
             while (!stop.load())
             {
                 req.set_text("t" + std::to_string(n++));
                 talker.send(req);
+                while (!talker.next().is<chat::chat_res>())
+                {
+                }
                 std::this_thread::sleep_for(1ms);
             }
         });
@@ -544,11 +568,14 @@ void test_reopen_keeps_login()
 void test_reopen_after_linger_is_logged_out()
 {
     chat_host host(host_options());
+    const std::vector<std::size_t> before = session_counts(host.backend());
     lobby_client a(host.port());
     a.open();
+    const std::size_t shard = new_session_shard(host.backend(), before);
     const std::int32_t first = login(a, "alice");
     a.disconnect();
-    std::this_thread::sleep_for(600ms);
+    // the detached session ends with its linger time / detach된 세션은 linger 시간과 함께 끝난다
+    CHECK(wait_session_count(host.backend(), shard, before[shard]));
     a.open();
     CHECK(say(a, "x") == nserror::NOT_LOGGED_IN);
     CHECK(login(a, "alice") > first);
@@ -565,7 +592,11 @@ void test_reopen_after_linger_is_logged_out()
 // 방은 맞는 인원으로 끝난다.
 void test_close_during_cross_shard_join()
 {
-    chat_host host(host_options());
+    // Longer than ARRIVE: the ghost's leave can only come from the detach, never from the end of its linger.
+    // ARRIVE보다 길다. 유령의 퇴장은 detach에서만 올 수 있고, linger가 끝나서 오지는 않는다.
+    chat_host_options o = host_options();
+    o.linger = 60s;
+    chat_host host(o);
     lobby_client p(host.port());
     lobby_client q(host.port());
     p.open();
@@ -573,8 +604,11 @@ void test_close_during_cross_shard_join()
     const std::int32_t idp = login(p, "p");
     const std::int32_t idq = login(q, "q");
 
-    // Clients that land on shard 3 stay open and idle, so the session counts only grow while a ghost is picked.
-    // 샤드 3에 떨어진 클라이언트는 열린 채 가만히 둔다. 그래서 유령을 고르는 동안 세션 수는 늘기만 한다.
+    // Clients that land on shard 3 stay open and idle, and the ghosts stay detached for the whole test, so the session
+    // counts only grow while a ghost is picked.
+    //
+    // 샤드 3에 떨어진 클라이언트는 열린 채 가만히 두고, 유령은 테스트 내내 detach된 채 남는다. 그래서 유령을 고르는
+    // 동안 세션 수는 늘기만 한다.
     std::vector<std::unique_ptr<lobby_client>> idle;
     // rooms 3, 7, 11, ... are owned by shard 3 / 방 3, 7, 11, ...은 샤드 3이 맡는다
     CHECK(host.backend().shard_count() == 4);
@@ -630,8 +664,6 @@ void test_close_during_cross_shard_join()
         const auto list = room_list(p);
         CHECK(list.rooms_size() == 1 && list.rooms(0).room_id() == room && list.rooms(0).member_count() == 2);
 
-        // the ghost's linger ends: nothing more about it / 유령의 linger가 끝난다. 그에 대해 더는 아무것도 없다
-        std::this_thread::sleep_for(400ms);
         p.expect_quiet();
         q.expect_quiet();
         CHECK(leave(p) == nserror::SUCCESS);
@@ -640,6 +672,46 @@ void test_close_during_cross_shard_join()
         p.expect_quiet(10ms);
         q.expect_quiet(10ms);
     }
+}
+
+// The end of a ghost's linger time sends nothing more: its leave went out at the detach.
+// 유령의 linger 시간이 끝나도 더 보내는 것은 없다. 퇴장은 detach 때 나갔다.
+void test_linger_end_after_abandoned_join()
+{
+    constexpr std::int32_t ROOM = 3; // owned by shard 3 / 샤드 3이 맡는다
+    chat_host host(host_options());
+    lobby_client p(host.port());
+    p.open();
+    login(p, "p");
+    join_ok(p, ROOM, 1);
+    std::vector<std::unique_ptr<lobby_client>> idle;
+    std::unique_ptr<lobby_client> ghost;
+    std::size_t shard = 0;
+    std::vector<std::size_t> before;
+    while (!ghost)
+    {
+        before = session_counts(host.backend());
+        auto c = std::make_unique<lobby_client>(host.port());
+        c->open();
+        shard = new_session_shard(host.backend(), before);
+        if (shard != 3)
+        {
+            ghost = std::move(c);
+        }
+        else
+        {
+            idle.push_back(std::move(c));
+        }
+    }
+    const std::int32_t idg = login(*ghost, "ghost");
+    chat::join_room_req req;
+    req.set_room_id(ROOM);
+    ghost->send_then_disconnect(req);
+    ghost->close();
+    expect_member(p, idg, "ghost", true);
+    expect_member(p, idg, "ghost", false);
+    CHECK(wait_session_count(host.backend(), shard, before[shard]));
+    p.expect_quiet();
 }
 
 // ---- config ----
@@ -749,6 +821,7 @@ int main(int argc, char* argv[])
     run("test_reopen_keeps_login", &test_reopen_keeps_login);
     run("test_reopen_after_linger_is_logged_out", &test_reopen_after_linger_is_logged_out);
     run("test_close_during_cross_shard_join", &test_close_during_cross_shard_join);
+    run("test_linger_end_after_abandoned_join", &test_linger_end_after_abandoned_join);
 
     std::cout << "chat_test OK\n";
     return 0;

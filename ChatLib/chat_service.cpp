@@ -390,6 +390,8 @@ void chat_service::owner_line(std::int32_t room_id, wirecore::session_key k, pay
 //
 // 멤버마다가 아니라 멤버가 있는 샤드마다 post 하나다. 그래서 각 샤드는 방의 메시지를 맡은 샤드의 순서대로 본다.
 // 맡은 샤드 자신의 멤버는 그냥 호출로 받는다.
+// `except` is defensive: the member a join or leave names is never in a local list at that point.
+// `except`는 방어용이다. 입장이나 퇴장이 가리키는 멤버는 그 시점에 어느 로컬 목록에도 없다.
 void chat_service::fan_out(std::int32_t room_id, const payload_ptr& msg, const wirecore::session_key* except)
 {
     const std::vector<std::uint32_t>* per_shard = rooms_.shards_of(room_id);

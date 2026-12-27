@@ -72,6 +72,9 @@ public:
         file.bind_port = link_port;
         file.threads = static_cast<std::uint32_t>(o.threads);
         file.linger_ms = static_cast<std::uint32_t>(o.linger.count());
+        // no client heartbeats, so no KEEPALIVE: the backend's session timeout must outlast every test
+        // 클라이언트 하트비트가 없으므로 KEEPALIVE도 없다. 뒷단의 세션 timeout은 어느 테스트보다도 길어야 한다
+        file.session_timeout_ms = 60000;
         file.link.set_ping_interval_ms(static_cast<std::int32_t>(PING.count()));
         file.link.set_dead_after_ms(static_cast<std::int32_t>(DEAD.count()));
         file.log.set_level(o.verbose ? "debug" : "off");
@@ -148,8 +151,10 @@ public:
     }
 
 private:
-    static constexpr std::chrono::milliseconds PING{100};
-    static constexpr std::chrono::milliseconds DEAD{500};
+    // roomy, so a loaded CI runner does not declare the link dead
+    // 여유 있게 둔다. 그래서 부하가 걸린 CI 러너가 link를 죽었다고 보지 않는다
+    static constexpr std::chrono::milliseconds PING{400};
+    static constexpr std::chrono::milliseconds DEAD{2000};
 
     // declared first: the services keep a reference to it until the backend_app is gone
     // 먼저 선언한다. 서비스가 backend_app이 사라질 때까지 이것의 참조를 쥔다
