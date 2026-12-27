@@ -1,0 +1,9 @@
+link 과부하의 실제 동작을 적고 bench_gateway.sh를 엄격하게 함
+
+설계 6.2절은 link가 묶음을 통째로 버리고 클라이언트는 연결된 채 남는다고 했다. 실제로는 거부된 송신이 상대를
+죽었다고 선언하고, ChatServer는 그 gateway의 모든 세션을 버린다.
+
+bench_gateway.sh는 끝에 연결이 남은 세션이 적으면 경고하고, 모드가 쓰지 않는 옵션에는 멈추며, 실행이 쓰는 설정만
+출력한다. docs/benchmark와 docs/build에는 세지 않은 것과 검증하지 않은 것을 적었다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
