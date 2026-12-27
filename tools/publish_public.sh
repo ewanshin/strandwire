@@ -35,11 +35,11 @@ if [ -z "$patterns" ]; then
     echo "$names has no patterns"
     exit 1
 fi
-# grep exits 2 on a pattern it cannot compile. The message check below reads grep through a pipe, which
-# hides that status, so one bad pattern would let every message pass. Check each pattern on its own.
+# grep exits 2 on a pattern it cannot compile. Check each pattern on its own, so that the script names
+# the bad one and stops before anything is rewritten.
 #
-# grep은 컴파일할 수 없는 패턴에 2로 끝난다. 아래의 메시지 검사는 grep을 파이프로 읽어 그 상태가 가려지므로,
-# 잘못된 패턴 하나가 모든 메시지를 통과시킨다. 패턴을 하나씩 검사한다.
+# grep은 컴파일할 수 없는 패턴에 2로 끝난다. 패턴을 하나씩 검사해 잘못된 패턴을 알려 주고, 아무것도 다시
+# 쓰기 전에 멈춘다.
 while IFS= read -r p; do
     status=0
     grep -E -e "$p" < /dev/null || status=$?
@@ -77,7 +77,18 @@ if git rev-parse -q --verify public/master > /dev/null; then
 fi
 leaked=0
 for c in $(git rev-list "$range"); do
-    word=$(git log -1 --format=%B "$c" | grep -i -o -E -f <(printf '%s\n' "$patterns") | head -n 1)
+    # grep exits 1 on no match and 2 or more on a failure. A failure must not count as no match, so
+    # nothing follows grep in the pipe: its status is the status of the assignment.
+    #
+    # grep은 일치가 없으면 1, 실패하면 2 이상으로 끝난다. 실패를 일치 없음으로 치면 안 되므로 파이프에서 grep
+    # 뒤에 아무것도 두지 않는다. grep의 상태가 대입문의 상태가 된다.
+    status=0
+    word=$(git log -1 --format=%B "$c" | grep -i -o -E -f <(printf '%s\n' "$patterns")) || status=$?
+    if [ "$status" -ge 2 ]; then
+        echo "grep failed on the message of $c"
+        exit 1
+    fi
+    word=${word%%$'\n'*}
     if [ -n "$word" ]; then
         git log -1 --format='private name in the message of %h %s' "$c"
         echo "  matched: $word"
