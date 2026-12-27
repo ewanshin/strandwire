@@ -1,0 +1,4 @@
+ChatServer를 추가함
+
+wirecore의 GatewayServer 뒤에 있는 LOBBY 뒷단이다. ChatLib의 chat 서비스를 backend_app 위에 올렸다. 예시 설정을
+두고 두 빌드 체계에 모두 넣었다.
