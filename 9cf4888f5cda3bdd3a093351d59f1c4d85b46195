@@ -1,0 +1,11 @@
+LOBBY DISCONNECT 전에 물은 방 목록을 버리고, 재연결 확인을 조임
+
+- 단일 서버는 모으기가 끝날 때 열려 있는 LOBBY 터널에 room_list_req의 답을 보냈다. 요청 바로 뒤에 DISCONNECT와
+  CONNECT를 보내면 목록이 다시 연 터널에 닿았다. 이제 세션이 터널의 바인딩을 가리키고, 이전 바인딩을 위해 모은
+  목록은 ChatLib처럼 버린다.
+- 계약이 DISCONNECT 전에 물은 것은 그 답 뒤에 오지 않는다는 것을 join_room_req와 room_list_req에 대해 직접
+  확인한다.
+- 입장 시도 사이의 쉼은 15 ms 동안 spin한다. 그래서 어느 플랫폼에서나 길이가 같다.
+- lobby_client가 LOBBY anycast sid를 한 곳에서 만든다.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
