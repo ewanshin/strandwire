@@ -53,7 +53,7 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 프로토콜은 protobuf 본문을 담는 LPN 프레이밍이다(`docs/protocol.ko.md`).
 소스 안의 로그 문자열은 영어다.
 
-프로젝트(빌드 타깃)는 9개다. 그 밖의 폴더와 파일:
+strandwire의 프로젝트(빌드 타깃)는 15개다. 그 밖의 폴더와 파일:
 
 - `common/lpn/` - 와이어 프로토콜 구현. header-only라서 자기 프로젝트가 없다.
   CMake: INTERFACE 타깃 `netsys_common`. VS: `ServerLib`의 `common\lpn` 필터.
@@ -67,6 +67,7 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 - `tools/publish_public.sh` - 공개 저장소용 `public-en` 브랜치를 만든다.
 - `tools/bench.sh` - 스레드 수 × 세션 수 × 클라이언트 프로세스 수 조합마다 `NetworkServer`와 `DummyClient`를 돌려
   Markdown 표를 출력한다(`docs/benchmark.ko.md`).
+- `tools/bench_gateway.sh` - `GatewayServer`와 그 뒷단(`EchoServer` 또는 `ChatServer`)에 같은 일을 한다.
 - `.github/workflows/ci.yml` - 세 OS에서 GitHub Actions 빌드와 테스트(`docs/build.ko.md`, "GitHub Actions").
 - `third_party/wirecore` - git 서브모듈 하나. 공용 서버 코드와 third-party 라이브러리를 담는다. VS 솔루션용
   설치 스크립트는 그 `tools/`에 있다.
@@ -78,18 +79,20 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
   다른 언어로 클라이언트를 쓸 때의 체크리스트(1-12절), 설계 결정과 변경 가이드(13-16절).
   `wire_test`의 `test_documented_examples`가 예시를 구현과 대조한다.
   프로토콜이 바뀌면 이 문서와 그 테스트를 함께 고친다.
-- `docs/specs/2026-09-17-asio-cmake-migration-design.ko.md` - asio/CMake 이식 결정, protobuf 빌드 통합(4.2절),
-  검토한 대안(부록 A). 5절(옛 struct 프로토콜)은 `docs/protocol.ko.md`로 대체되었다.
+- `docs/specs/2026-09-17-asio-cmake-migration-design.ko.md` - asio/CMake 이식 결정, 검토한 대안(부록 A).
+  5절(옛 struct 프로토콜)은 `docs/protocol.ko.md`로 대체되었다. protobuf를 빌드하는 방법은 `docs/build.ko.md`에 있다.
 
 ## 프로젝트
 
-폴더 하나 = CMake 타깃 하나 = vcxproj 하나이고 이름이 같다. 예외는 `tests/`(실행 파일 넷)다.
+폴더 하나 = CMake 타깃 하나 = vcxproj 하나이고 이름이 같다. 예외는 `tests/`(실행 파일 일곱)다.
 
 | 프로젝트 | 종류 | 폴더 | 의존 | 요약 |
 |---|---|---|---|---|
 | `LogLib` | 정적 lib | `LogLib/` | spdlog | spdlog 비동기 로거의 래퍼 |
 | `ProtoLib` | 정적 lib | `ProtoLib/` | protobuf | `.proto` 파일과 생성 코드 |
-| `ServerLib` | 정적 lib | `ServerLib/` | common, ProtoLib, LogLib | 서버 로직 전부 |
+| `ServerLib` | 정적 lib | `ServerLib/` | common, ProtoLib, LogLib | 단일 서버의 로직 전부 |
+| `ChatLib` | 정적 lib | `ChatLib/` | ProtoLib, wirecore (backend) | `ChatServer`의 LOBBY 서비스 |
+| `ChatServer` | 실행 파일 | `ChatServer/` | ChatLib, wirecore (common) | `GatewayServer` 뒤의 LOBBY 뒷단 |
 | `NetworkServer` | 실행 파일 | `NetworkServer/` | ServerLib | 얇은 서버 실행 파일 |
 | `NetworkClient` | 실행 파일 | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | 대화형 콘솔 채팅 클라이언트 |
 | `DummyClient` | 실행 파일 | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | 부하 테스트 클라이언트 |
@@ -97,6 +100,9 @@ standalone asio 1.38.2 + C++20 코루틴 위의 TCP 채팅 서버와 클라이�
 | `smoke_test` | 테스트 | `tests/` | ServerLib | 인프로세스 종단 간 서버 테스트 |
 | `app_test` | 테스트 | `tests/` | ServerLib | 설정 로딩과 시작 단계 |
 | `dummy_client_test` | 테스트 | `tests/` | wirecore (common, lpn, testing) | DummyClient 옵션, echo 페이로드, 방 |
+| `chat_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | gateway 뒤의 `ChatLib`, 한 프로세스 |
+| `contract_single_test` | 테스트 | `tests/` | ServerLib, wirecore (lpn, testing) | 단일 서버의 LOBBY 계약 |
+| `contract_gateway_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | gateway + `ChatServer`의 LOBBY 계약 |
 
 ### LogLib
 
@@ -123,7 +129,7 @@ spdlog 비동기 로거의 래퍼 `nslog::logger`.
 
 ### ProtoLib
 
-`.proto` 파일(`chat.proto`, `error_code.proto`, `lobby_config.proto`)과 protoc 생성 코드의 정적 라이브러리.
+`.proto` 파일(`chat.proto`, `error_code.proto`, `lobby_config.proto`, `chat_config.proto`)과 protoc 생성 코드의 정적 라이브러리.
 
 - 생성 코드는 커밋하지 않는다. CMake는 `<build>/ProtoLib/gen`, VS는 `build\vs\gen`에 둔다.
 - 사용하는 쪽은 `#include "chat.pb.h"`라고 쓴다.
@@ -391,6 +397,67 @@ Linux Release 50번 중 24번 실패)와 바이트 한도(Windows Debug 50번 �
 참고: 세션 수 폴링은 코루틴 안에서 스레드를 재우므로 그동안 클라이언트 이벤트 루프가 멈춘다.
 기다리는 동안 계속 받아야 하는 경우는 타이머 기반 `sleep_for` 코루틴을 쓴다.
 
+## 두 프로세스: gateway + ChatServer
+
+`NetworkServer`와 같은 채팅 서비스를 wirecore의 core 위에서 돌린다. 클라이언트에게는 차이가 없다.
+
+```
+client -- TCP, LPN --> GatewayServer -- ZeroMQ link --> ChatServer
+```
+
+| 프로세스 | 출처 | 하는 일 |
+|---|---|---|
+| `GatewayServer` | wirecore | 클라이언트 연결, 프레이밍, 하트비트, 송신 큐 한도. 터널 DATA를 link로 넘긴다 |
+| `ChatServer` | `ChatServer/`, `ChatLib/` | 로그인, 채팅, 방, 방 목록(`docs/protocol.ko.md` 8절). `bind_port`에서 받는다 |
+
+```
+ChatServer    --ip 127.0.0.1 --sid 0.0.11.1 --config ChatServer/chat_config.example.json
+GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config <gateway config file>
+```
+
+- gateway 설정이 뒷단을 적는다: `"backends":[{"sid":"0.0.11.1","endpoint":"tcp://127.0.0.1:19200"}]`.
+- gateway의 키와 link는 wirecore의 `docs/architecture.ko.md`에 있다.
+
+| `chat_config` 키 | 뜻 | 기본값 |
+|---|---|---|
+| `log`, `link`, `session_timeout_ms`, `threads` | wirecore의 `EchoServer`와 같다 | wirecore의 값 |
+| `bind_port` | link 포트, 필수 | - |
+| `room.max_members` | 방 인원 한도, 1..65535 | 300 |
+| `linger_ms` | 터널이 닫힌 뒤 세션이 남는 시간. 0은 끔 | 30000 |
+
+세션과 방:
+
+- 세션은 LOBBY 터널 하나다: (gateway sid, tunnel, ctx). ctx는 gateway에서 클라이언트 연결을 가리킨다.
+- 세션은 `ChatServer`의 샤드 하나에 산다. 그 키의 해시로 고른다.
+- 방은 샤드 `room_id % threads`가 맡는다. 맡은 샤드만 멤버 목록을 가지므로 입장, 퇴장, 줄의 순서가 거기서 정해진다.
+  다른 샤드는 자기 멤버만 가진다.
+- 줄은 맡은 샤드에서 멤버가 있는 샤드마다 post 하나로 간다. 그 샤드들은 멤버가 있는 gateway마다 MULTICAST 레코드
+  하나를 ctx 오름차순으로 보낸다.
+- 그래서 줄 하나의 비용은 인원과 관계없이 많아야 샤드 수 × gateway 수 레코드다.
+
+순서: **한 세션으로 가는 모든 레코드는 그 세션의 샤드가 보낸다.** 그래서 단일 서버와 같이:
+
+- `chat_res`가 보낸 쪽 자신의 `chat_noti`보다 먼저 온다.
+- 방의 메시지는 `join_room_res` 전에도, `leave_room_res` 뒤에도 오지 않는다.
+- 모든 멤버가 방의 메시지를 같은 순서로 본다.
+
+linger:
+
+- LOBBY 터널의 DISCONNECT는 세션을 detach한다. 방에서는 바로 나가고, 다른 멤버는
+  `room_member_noti{joined=false}`를 받는다.
+- `linger_ms` 안에 같은 연결에서 CONNECT하면 다시 붙는다. 로그인은 남고 방에는 없다.
+- 시간이 끝나면 세션이 닫히고 로그인이 사라진다.
+- 새 연결은 새 ctx이므로 새 세션이다.
+
+link 과부하 한계:
+
+- 양쪽은 상대에게 갈 메시지를 많아야 `link.sndhwm`개(기본 10000) 쌓는다. 하나는 256 KiB까지다. 합해서 약 2.5 GiB다.
+- 그것을 넘는 송신은 거부되고, 보낸 쪽은 상대가 죽었다고 선언한다. `send refused`를 로그에 남긴다.
+- gateway가 그만큼 밀리면 `ChatServer`는 그 gateway의 모든 세션을 버린다. 그러면 gateway는 침묵을 보고 그 세션들의
+  LOBBY 터널을 닫는다.
+- 죽은 상대에게 가라고 샤드가 넘긴 묶음은 link stats 줄의 `dropped_batches`에 센다.
+- 단일 서버는 너무 느리게 읽는 클라이언트만 닫는다. gateway도 송신 큐 한도로 그렇게 한다.
+
 ## 기원
 
 - zeliard/EasyGameServer(MIT, 2013)를 줄여 다시 쓴 것. 고지는 `NOTICE`에 있다.
@@ -602,9 +669,10 @@ map, 돌고 있던 코루틴, 진행 중인 쓰기가 참조를 놓으면 객체
 
 ## 테스트
 
-CTest에 다섯이 등록되어 있다.
+CTest에 여덟이 등록되어 있다.
 
-- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test` - 실행 파일. "프로젝트" 참고.
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `contract_single_test`,
+  `contract_gateway_test` - 실행 파일. "프로젝트" 참고.
 - `check_vs_sync` - vcxproj와 CMake의 소스 목록이 같은지 확인하는 CMake 스크립트(`tests/check_vs_sync.cmake`).
   VS 솔루션에는 보이지 않는다.
 
@@ -614,8 +682,8 @@ ctest --preset windows-msvc -R smoke_test --output-on-failure  # one
 .\build\vs\Debug\bin\smoke_test.exe                            # run the VS build directly
 ```
 
-- 모든 테스트는 `main()` 첫 줄에서 `test_support::init()`(`tests/test_support.h`)을 부른다.
-  새 테스트 실행 파일도 같이 해야 한다.
+- 모든 테스트는 `main()` 첫 줄에서 `test_support::init()`(`tests/test_support.h`)을, wirecore 위의 테스트는
+  `wirecore::testing::init()`을 부른다. 새 테스트 실행 파일도 같이 해야 한다.
   - 출력 버퍼링을 끈다.
   - Windows에서 CRT 단언, `abort`, 접근 위반이 **대화상자 없이** stderr로 간다.
 - 간헐적 실패는 실행 파일을 수십 번 돌리며 실패 횟수를 세어 조사한다

@@ -46,8 +46,8 @@ cmd /c "call ""C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliar
 
 ### Linux (WSL2에서 검증)
 
-WSL2 Ubuntu 22.04 (g++ 11.4, CMake 3.22, Ninja 1.10). `linux` 프리셋은 경고 0으로 빌드되고 네 테스트가 모두
-통과한다.
+WSL2 Ubuntu 22.04 (g++ 11.4, CMake 3.22, Ninja 1.10). `linux` 프리셋은 빌드되고 CTest 테스트가 모두 통과한다.
+경고는 protobuf 소스의 두 개뿐이다.
 
 ```
 rsync -a --delete --exclude .git --exclude .vs --exclude build \
@@ -65,8 +65,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 
 ### macOS (SSH로 검증)
 
-LAN의 Mac에 있는 클론(`<user>@<mac-host>`, 키 인증). `macos` 프리셋은 경고 0으로 빌드되고 네 테스트가 모두
-통과한다.
+LAN의 Mac에 있는 클론(`<user>@<mac-host>`, 키 인증). `macos` 프리셋으로 빌드하고 CTest 테스트를 거기서 돌린다.
 
 ```
 tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
@@ -93,8 +92,9 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 
 일상적인 Windows 개발은 루트의 `strandwire.sln`으로 한다. CMake가 생성하지 않고 손으로 관리한다.
 
-- strandwire 프로젝트 9개: `LogLib`, `ProtoLib`, `ServerLib`, `NetworkServer`, `NetworkClient`, `DummyClient`,
-  `wire_test`, `smoke_test`, `app_test`.
+- strandwire 프로젝트 15개: `LogLib`, `ProtoLib`, `ServerLib`, `ChatLib`, `ChatServer`, `NetworkServer`, `NetworkClient`,
+  `DummyClient`, `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `contract_single_test`,
+  `contract_gateway_test`.
 - wirecore 프로젝트 9개: `wirecore_logging`, `wirecore_link`, `wirecore_proto`, `wirecore_backend`,
   `wirecore_echo`, `EchoServer`, `wirecore_gateway`, `wirecore_app`, `GatewayServer`.
 - 구성 `Debug|x64` / `Release|x64`, 툴셋 v143.
@@ -130,7 +130,8 @@ protobuf와 libzmq:
   - `strandwire.props` - `third_party\wirecore\wirecore.props`(include 경로, 전처리기 정의, C++20,
     `/W4 /utf-8`, 출력 디렉터리, protobuf와 libzmq 경로와 링크)를 import한다. 저장소 루트 include 경로와
     `ProtoLib`의 생성 코드 폴더만 더한다.
-- `Directory.Build.props`가 wirecore를 포함한 모든 프로젝트의 출력을 `build\vs\`로 보낸다.
+- `Directory.Build.props`가 wirecore를 포함한 모든 프로젝트의 출력을 `build\vs\`로 보낸다. 예외는 wirecore가 자기
+  `.proto`에서 생성한 코드다. `third_party\wirecore\build\vs\gen\`에 남는다.
 - 개별 vcxproj에는 컴파일러 옵션을 두지 않는다. props를 고친다.
   유일한 예외는 생성 코드의 경고를 끄는 `ProtoLib.vcxproj`다.
 - protobuf 헤더, 생성 코드 폴더, `third_party\wirecore\third_party\spdlog\include`는 `ExternalIncludePath`에 있어
@@ -149,7 +150,7 @@ protobuf와 libzmq:
 
 ### GitHub Actions
 
-`.github/workflows/ci.yml`이 세 CMake 프리셋을 빌드하고 CTest 테스트 넷을 돌린다.
+`.github/workflows/ci.yml`이 세 CMake 프리셋을 빌드하고 CTest 테스트 여덟을 돌린다.
 
 | 잡 | 러너 | 컴파일러 | CMake |
 |---|---|---|---|
@@ -186,6 +187,8 @@ protobuf와 libzmq:
 - DummyClient는 `--duration` 초 뒤에 끝난다. 모든 세션이 로그인했으면 종료 코드 0.
   `--interval-ms`(기본 1000)는 세션별 채팅 주기다.
 - `tools/bench.sh`는 스레드 수 × 세션 수 × 클라이언트 프로세스 수 조합마다 측정한다(`docs/benchmark.ko.md`).
+- `tools/bench_gateway.sh`는 `EchoServer`나 `ChatServer`를 둔 `GatewayServer`를 측정한다(Linux 전용).
+- gateway 뒤에서 `ChatServer`를 돌리는 방법: `docs/architecture.ko.md`, "두 프로세스: gateway + ChatServer".
 - NetworkClient에 stdin을 파이프로 넣으려면 git bash를 쓴다:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1의 스크립트 블록 파이프는 네이티브 프로세스의 stdin에 제때 닿지 않아 멈춘다.
@@ -208,7 +211,7 @@ protobuf와 libzmq:
 와이어 계약이 바뀐다.** 규약(`docs/protocol.ko.md` 8절): proto2, 소문자 snake_case, 접미사 `_req`/`_res`/`_noti`,
 응답의 첫 필드는 `required int32 error_code_ = 1`, 에러 코드는 도메인별 100 단위 범위.
 
-**변경 검증.** Windows에서 CMake와 VS 솔루션으로, Linux(WSL2)에서 빌드하고 CTest 테스트 넷을 돌린다. Mac이
+**변경 검증.** Windows에서 CMake와 VS 솔루션으로, Linux(WSL2)에서 빌드하고 CTest 테스트 여덟을 돌린다. Mac이
 켜져 있으면 macOS 검사도 돌린다. Mac의 저장소는 GitHub 클론이므로 먼저 push한다.
 공개한 뒤에는 공개 `master`의 GitHub Actions 실행 결과를 확인한다.
 

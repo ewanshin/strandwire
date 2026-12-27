@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Runs EchoServer(s), GatewayServer and DummyClient processes over loopback on Linux and prints one Markdown table
-# row per gateway thread count x session count. Each value is the median of --repeat runs; every run starts its own
+# Runs GatewayServer, its backend (EchoServer(s), or ChatServer with --mode chat) and DummyClient processes over
+# loopback on Linux and prints one Markdown table row per gateway thread count x session count. Each value is the median of --repeat runs; every run starts its own
 # servers. The options and columns are described in docs/benchmark.md.
-# Usage: tools/bench_gateway.sh [--bin <dir>] [--mode echo|sink|multicast|idle] [--threads "1 2 4 8"]
+# Usage: tools/bench_gateway.sh [--bin <dir>] [--mode echo|sink|multicast|idle|chat] [--threads "1 2 4 8"]
 #                               [--backend-threads 4] [--echo-servers 1] [--sessions "1000"] [--clients 8]
 #                               [--window 1] [--interval-ms 1000] [--payload-bytes 32] [--group-size 100]
 #                               [--duration 20] [--repeat 3] [--port 19100] [--bind-aliases 1]
 #                               [--shard-hash mixed|identity] [--gateway-log-level warn|info]
+#                               [--rooms 0] [--chats-per-room 10]
 #
-# Linux에서 EchoServer, GatewayServer, DummyClient 프로세스를 루프백으로 띄우고, gateway 스레드 수 x 세션 수마다
-# Markdown 표 한 행을 출력한다. 값은 --repeat번 실행의 중앙값이며, 실행마다 서버를 새로 띄운다. 옵션과 열은
+# Linux에서 GatewayServer, 그 뒷단(EchoServer들, --mode chat이면 ChatServer), DummyClient 프로세스를 루프백으로
+# 띄우고, gateway 스레드 수 x 세션 수마다 Markdown 표 한 행을 출력한다. 값은 --repeat번 실행의 중앙값이며, 실행마다 서버를 새로 띄운다. 옵션과 열은
 # docs/benchmark.md에 있다.
 set -euo pipefail
 export LC_ALL=C
@@ -37,7 +38,9 @@ repeat=3
 port=19100
 bind_aliases=1
 shard_hash=""
-gateway_log_level=warn
+gateway_log_level=info
+rooms=0
+chats_per_room=10
 
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || die "$1: missing value"
@@ -53,6 +56,8 @@ while [ $# -gt 0 ]; do
         --interval-ms) interval="$2" ;;
         --payload-bytes) payload="$2" ;;
         --group-size) group_size="$2" ;;
+        --rooms) rooms="$2" ;;
+        --chats-per-room) chats_per_room="$2" ;;
         --duration) duration="$2" ;;
         --repeat) repeat="$2" ;;
         --port) port="$2" ;;
@@ -85,8 +90,8 @@ case "$mode" in
         window="${window:-0}"
         [ "$window" = 0 ] || die "--mode sink needs --window 0 (open loop)"
         ;;
-    idle) window="${window:-1}" ;;
-    *) die "--mode must be echo, sink, multicast or idle" ;;
+    idle | chat) window="${window:-1}" ;;
+    *) die "--mode must be echo, sink, multicast, idle or chat" ;;
 esac
 positive --backend-threads "$backend_threads"
 positive --echo-servers "$echo_servers"
@@ -99,6 +104,8 @@ positive --repeat "$repeat"
 positive --port "$port"
 positive --bind-aliases "$bind_aliases"
 [[ "$window" =~ ^[0-9]+$ ]] || die "--window must be >= 0, got '$window'"
+[[ "$rooms" =~ ^[0-9]+$ ]] || die "--rooms must be >= 0, got '$rooms'"
+[[ "$chats_per_room" =~ ^[0-9]+$ ]] || die "--chats-per-room must be >= 0, got '$chats_per_room'"
 [ -n "${threads// /}" ] || die "--threads is empty"
 [ -n "${sessions// /}" ] || die "--sessions is empty"
 for t in $threads; do
@@ -110,8 +117,30 @@ for n in $sessions; do
 done
 [ "$bind_aliases" -le 253 ] || die "--bind-aliases must be 1..253"
 
+backend=EchoServer
+# The room size one client process gets. DummyClient numbers the rooms of every process from 1, so a room of
+# --group-size members takes group_size / clients of them from each process.
+#
+# 클라이언트 프로세스 하나가 받는 방 크기. DummyClient는 프로세스마다 방 번호를 1부터 매기므로, --group-size명의 방은
+# 프로세스마다 group_size / clients명씩 받는다.
+room_size=0
+max_members=300
+if [ "$mode" = chat ]; then
+    backend=ChatServer
+    [ "$echo_servers" = 1 ] || die "--mode chat runs one ChatServer: --echo-servers must be 1"
+    [ -z "$shard_hash" ] || die "--mode chat has no --shard-hash"
+    if [ "$rooms" = 0 ]; then
+        [ $((group_size % clients)) = 0 ] || die "--group-size $group_size is not a multiple of --clients $clients"
+        for n in $sessions; do
+            [ $((n % group_size)) = 0 ] || die "--sessions $n is not a multiple of --group-size $group_size"
+        done
+        room_size=$((group_size / clients))
+        max_members="$group_size"
+    fi
+fi
+
 [ "$(uname -s)" = Linux ] || die "Linux only (reads /proc)"
-for exe in EchoServer GatewayServer DummyClient; do
+for exe in "$backend" GatewayServer DummyClient; do
     [ -x "$bin/$exe" ] || die "$bin/$exe not found: build the linux-release preset or pass --bin"
 done
 
@@ -183,7 +212,7 @@ stop_servers()
 {
     local k ok=0
     for ((k = 0; k < ${#echo_pids[@]}; k++)); do
-        stop_server "${echo_pids[k]}" "EchoServer $((k + 1))" "$work/echo.$((k + 1)).log" || ok=1
+        stop_server "${echo_pids[k]}" "$backend $((k + 1))" "$work/echo.$((k + 1)).log" || ok=1
     done
     echo_pids=()
     if [ -n "$gateway_pid" ]; then
@@ -223,6 +252,16 @@ trap 'trap "" INT TERM; exit 143' TERM
 field()
 {
     echo "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1 == k { print $2 }'
+}
+
+# dropped_batches of the link stats line in a server's log. Fails when the log has none.
+# 서버 로그의 link stats 줄에 있는 dropped_batches. 로그에 없으면 실패한다.
+dropped_batches()
+{
+    local value
+    value="$(sed -n 's/.*stats wakes=.* dropped_batches=\([0-9]*\).*/\1/p' "$1" | tail -n 1)"
+    [ -n "$value" ] || return 1
+    echo "$value"
 }
 
 # median and minimum of the arguments; the median of none is "-"
@@ -277,10 +316,15 @@ start_servers()
 {
     local t="$1" max_sessions="$2" k backends=""
     for ((k = 1; k <= echo_servers; k++)); do
-        printf '{"log":{"level":"info"},"bind_port":%s,"threads":%s,"mode":"%s","group_size":%s%s}\n' \
-            $((port + 1 + k)) "$backend_threads" "$([ "$mode" = idle ] && echo echo || echo "$mode")" "$group_size" \
-            "${shard_hash:+,\"shard_hash\":\"$shard_hash\"}" > "$work/echo.$k.json"
-        "$bin/EchoServer" --ip 127.0.0.1 --sid "0.0.11.$k" --config "$work/echo.$k.json" > "$work/echo.$k.log" 2>&1 &
+        if [ "$mode" = chat ]; then
+            printf '{"log":{"level":"info"},"bind_port":%s,"threads":%s,"room":{"max_members":%s}}\n' \
+                $((port + 1 + k)) "$backend_threads" "$max_members" > "$work/echo.$k.json"
+        else
+            printf '{"log":{"level":"info"},"bind_port":%s,"threads":%s,"mode":"%s","group_size":%s%s}\n' \
+                $((port + 1 + k)) "$backend_threads" "$([ "$mode" = idle ] && echo echo || echo "$mode")" \
+                "$group_size" "${shard_hash:+,\"shard_hash\":\"$shard_hash\"}" > "$work/echo.$k.json"
+        fi
+        "$bin/$backend" --ip 127.0.0.1 --sid "0.0.11.$k" --config "$work/echo.$k.json" > "$work/echo.$k.log" 2>&1 &
         echo_pids+=($!)
         backends="$backends${backends:+,}{\"sid\":\"0.0.11.$k\",\"endpoint\":\"tcp://127.0.0.1:$((port + 1 + k))\"}"
     done
@@ -291,7 +335,7 @@ start_servers()
     sleep 1
     require_alive "$gateway_pid" GatewayServer "$work/gateway.log"
     for ((k = 1; k <= echo_servers; k++)); do
-        require_alive "${echo_pids[k - 1]}" "EchoServer $k" "$work/echo.$k.log"
+        require_alive "${echo_pids[k - 1]}" "$backend $k" "$work/echo.$k.log"
     done
 }
 
@@ -328,6 +372,8 @@ run_once()
     local client_mode=echo p50s=() sent=0 received=0 delivered=0 counted shards
     local opened_by_client short=()
     [ "$mode" != idle ] || client_mode=idle
+    [ "$mode" != chat ] || client_mode=chat
+    local rooms_joined=0 room_full=0
 
     warn_time_wait "$n"
     start_servers "$t" $((n + 100))
@@ -342,8 +388,14 @@ run_once()
         # 세션 n개를 프로세스에 나눈다. 프로세스마다 이름 범위가 따로다.
         per=$((n / clients + (c < n % clients ? 1 : 0)))
         local args=(--mode "$client_mode" --ip 127.0.0.1 --port "$port" --session "$per" --duration "$duration"
-            --first-index "$first" --window "$window" --interval-ms "$interval" --payload-bytes "$payload"
-            --log-level warn)
+            --first-index "$first" --interval-ms "$interval" --log-level warn)
+        if [ "$mode" != chat ]; then
+            args+=(--window "$window" --payload-bytes "$payload")
+        elif [ "$rooms" = 0 ]; then
+            args+=(--room-size "$room_size")
+        else
+            args+=(--rooms "$rooms" --chats-per-room "$chats_per_room")
+        fi
         if [ "$bind_aliases" -gt 1 ]; then
             args+=(--bind-ip "127.0.0.$((2 + c % bind_aliases))")
         fi
@@ -377,7 +429,7 @@ run_once()
     run_backend_cpu=0
     run_backend_mb=0
     for ((k = 0; k < echo_servers; k++)); do
-        require_alive "${echo_pids[k]}" "EchoServer $((k + 1))" "$work/echo.$((k + 1)).log"
+        require_alive "${echo_pids[k]}" "$backend $((k + 1))" "$work/echo.$((k + 1)).log"
         run_backend_cpu="$(add "$run_backend_cpu" "$(awk -v a="${cpu_start[k]}" \
             -v b="$(cpu_seconds "${echo_pids[k]}")" -v w="$wall" 'BEGIN { print (b - a) / w * 100 }')")"
         run_backend_mb="$(add "$run_backend_mb" "$(peak_mb "${echo_pids[k]}")")"
@@ -389,18 +441,27 @@ run_once()
     run_client_cpu=0
     for ((c = 0; c < clients; c++)); do
         line="$(tail -n 1 "$work/out.$c")"
-        if [[ "$line" != mode=* ]]; then
+        # the chat line starts with sessions=, the others with mode=
+        # chat의 통계 줄은 sessions=로, 나머지는 mode=로 시작한다
+        if [[ "$line" != mode=* && "$line" != sessions=* ]]; then
             echo "bench_gateway: client $c printed no statistics line. Its output:" >&2
             tail -n 10 "$work/out.$c" "$work/err.$c" >&2
             exit 1
         fi
-        opened_by_client="$(field "$line" opened)"
+        if [ "$mode" = chat ]; then
+            opened_by_client="$(field "$line" logged_in)"
+            received=$((received + $(field "$line" chats_received)))
+            rooms_joined=$((rooms_joined + $(field "$line" rooms_joined)))
+            room_full=$((room_full + $(field "$line" room_full)))
+        else
+            opened_by_client="$(field "$line" opened)"
+            sent=$((sent + $(field "$line" sent)))
+            received=$((received + $(field "$line" received)))
+        fi
         per=$((n / clients + (c < n % clients ? 1 : 0)))
         [ "$opened_by_client" -ge "$per" ] || short+=("$c $opened_by_client $per")
         run_opened=$((run_opened + opened_by_client))
         run_connected=$((run_connected + $(field "$line" connected)))
-        sent=$((sent + $(field "$line" sent)))
-        received=$((received + $(field "$line" received)))
         # a client without samples reports 0.000, which is no latency
         # 표본이 없는 클라이언트는 0.000을 쓰는데, 그것은 지연 시간이 아니다
         if [ "$(field "$line" latency_samples)" -gt 0 ]; then
@@ -417,8 +478,8 @@ run_once()
     done
     run_p50="$(median "${p50s[@]}")"
 
-    # EchoServer writes its record counts only when it stops.
-    # EchoServer는 멈출 때에만 레코드 수를 쓴다.
+    # The servers write their record and link counts only when they stop.
+    # 서버는 멈출 때에만 레코드 수와 link 수를 쓴다.
     stop_servers || die "a server had to be killed: this run is discarded"
 
     # after the servers stopped, so that their logs are complete
@@ -430,7 +491,27 @@ run_once()
         tail -n 10 "$work/out.$c" "$work/err.$c" "$work/gateway.log" >&2
     done
 
+    run_gateway_dropped=-
+    if [ "$gateway_log_level" = info ]; then
+        run_gateway_dropped="$(dropped_batches "$work/gateway.log")" || die "GatewayServer logged no dropped_batches"
+    fi
+    run_backend_dropped=0
     for ((k = 1; k <= echo_servers; k++)); do
+        counted="$(dropped_batches "$work/echo.$k.log")" || die "$backend $k logged no dropped_batches"
+        run_backend_dropped=$((run_backend_dropped + counted))
+    done
+    if [ "$run_backend_dropped" != 0 ] || { [ "$run_gateway_dropped" != - ] && [ "$run_gateway_dropped" != 0 ]; }; then
+        echo "bench_gateway: warning: dropped_batches gateway=$run_gateway_dropped backend=$run_backend_dropped" >&2
+    fi
+
+    if [ "$mode" = chat ]; then
+        if [ "$room_full" != 0 ] || [ "$rooms_joined" -lt "$n" ]; then
+            echo "bench_gateway: warning: $rooms_joined room joins for $n sessions, $room_full refused as full" >&2
+        fi
+    fi
+
+    for ((k = 1; k <= echo_servers; k++)); do
+        [ "$mode" != chat ] || break
         shards="$(grep -c 'data records received=' "$work/echo.$k.log" || true)"
         [ "$shards" = "$backend_threads" ] || die "EchoServer $k logged $shards of $backend_threads received= lines"
         counted="$(sed -n 's/.*data records received=\([0-9]*\).*/\1/p' "$work/echo.$k.log" |
@@ -445,22 +526,27 @@ run_once()
     else
         run_rate="$(awk -v a="$received" -v d="$duration" 'BEGIN { print a / d }')"
     fi
-    echo "run: threads=$t sessions=$n opened=$run_opened sent=$sent backend_received=$delivered" \
-        "client_received=$received" >&2
+    local extra="sent=$sent backend_received=$delivered client_received=$received"
+    [ "$mode" != chat ] || extra="rooms_joined=$rooms_joined room_full=$room_full client_received=$received"
+    echo "run: threads=$t sessions=$n opened=$run_opened $extra" \
+        "dropped_batches=$run_gateway_dropped/$run_backend_dropped" >&2
 }
 
 echo "mode=$mode backend_threads=$backend_threads echo_servers=$echo_servers clients=$clients window=$window" \
     "interval_ms=$interval payload_bytes=$payload group_size=$group_size duration=$duration repeat=$repeat" \
     "bind_aliases=$bind_aliases shard_hash=${shard_hash:-default} gateway_log_level=$gateway_log_level" \
+    "rooms=$rooms room_size=$room_size chats_per_room=$chats_per_room" \
     "backlog=$backlog open_files=$open_files cpus=$(nproc)" >&2
 
 echo "| mode | threads | sessions | msg/s | p50 ms | p99 ms | gateway CPU % | backend CPU % | client CPU % (max)" \
-    "| opened | connected | gateway MB | backend MB |"
-echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    "| opened | connected | gateway MB | backend MB | gateway dropped_batches | backend dropped_batches |"
+echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
 
 for t in $threads; do
     for n in $sessions; do
         rates=() p50=() p99=() gcpu=() bcpu=() ccpu=() opened=() connected=() gmb=() bmb=()
+        gdrop=0 bdrop=0
+        [ "$gateway_log_level" = info ] || gdrop=-
         for ((r = 0; r < repeat; r++)); do
             run_once "$t" "$n"
             rates+=("$run_rate")
@@ -473,19 +559,21 @@ for t in $threads; do
             connected+=("$run_connected")
             gmb+=("$run_gateway_mb")
             bmb+=("$run_backend_mb")
+            [ "$gdrop" = - ] || gdrop=$((gdrop + run_gateway_dropped))
+            bdrop=$((bdrop + run_backend_dropped))
         done
         # sink and idle have no round trip to time
         # sink와 idle에는 잴 왕복이 없다
         latency50="-"
         latency99="-"
-        if [ "$mode" = echo ] || [ "$mode" = multicast ]; then
+        if [ "$mode" = echo ] || [ "$mode" = multicast ] || [ "$mode" = chat ]; then
             latency50="$(median "${p50[@]}")"
             latency99="$(median "${p99[@]}")"
         fi
-        printf '| %s | %s | %s | %.0f | %s | %s | %.0f | %.0f | %.0f | %s | %s | %.0f | %.0f |\n' \
+        printf '| %s | %s | %s | %.0f | %s | %s | %.0f | %.0f | %.0f | %s | %s | %.0f | %.0f | %s | %s |\n' \
             "$mode" "$t" "$n" "$(median "${rates[@]}")" "$latency50" "$latency99" "$(median "${gcpu[@]}")" \
             "$(median "${bcpu[@]}")" "$(median "${ccpu[@]}")" "$(minimum "${opened[@]}")" \
-            "$(minimum "${connected[@]}")" "$(median "${gmb[@]}")" "$(median "${bmb[@]}")"
+            "$(minimum "${connected[@]}")" "$(median "${gmb[@]}")" "$(median "${bmb[@]}")" "$gdrop" "$bdrop"
     done
 done
 

@@ -56,7 +56,7 @@ A TCP chat server and two clients on standalone asio 1.38.2 + C++20 coroutines.
 The protocol is LPN framing with a protobuf body (`docs/protocol.md`).
 Log strings inside the sources are English.
 
-There are 9 projects (build targets). Other folders and files:
+There are 15 projects (build targets) of strandwire. Other folders and files:
 
 - `common/lpn/` - the wire protocol implementation. Header-only, so no project of its own.
   CMake: INTERFACE target `netsys_common`. VS: the `common\lpn` filter of `ServerLib`.
@@ -72,6 +72,7 @@ There are 9 projects (build targets). Other folders and files:
 - `tools/publish_public.sh` - builds the `public-en` branch for the public repository.
 - `tools/bench.sh` - runs `NetworkServer` and `DummyClient` for every threads × sessions × client processes
   combination and prints a Markdown table (`docs/benchmark.md`).
+- `tools/bench_gateway.sh` - the same for `GatewayServer` with its backend, `EchoServer` or `ChatServer`.
 - `.github/workflows/ci.yml` - GitHub Actions build and test on three OSes (`docs/build.md`, "GitHub Actions").
 - `third_party/wirecore` - the one git submodule. It holds the shared server code and the third-party
   libraries. The install scripts for the VS solution are in its `tools/`.
@@ -83,18 +84,21 @@ There are 9 projects (build targets). Other folders and files:
   flow, byte examples, a checklist for clients in other languages (sections 1-12), design decisions and the change
   guide (sections 13-16). `test_documented_examples` in `wire_test` checks the examples against the implementation.
   When the protocol changes, update this document and that test together.
-- `docs/specs/2026-09-17-asio-cmake-migration-design.md` - asio/CMake migration decisions, protobuf build integration
-  (section 4.2), alternatives considered (appendix A). Its section 5 (the old struct protocol) is superseded by `docs/protocol.md`.
+- `docs/specs/2026-09-17-asio-cmake-migration-design.md` - asio/CMake migration decisions, alternatives considered
+  (appendix A). Its section 5 (the old struct protocol) is superseded by `docs/protocol.md`. How protobuf is built is
+  in `docs/build.md`.
 
 ## Projects
 
-One folder = one CMake target = one vcxproj, all with the same name. The exception is `tests/` (four executables).
+One folder = one CMake target = one vcxproj, all with the same name. The exception is `tests/` (seven executables).
 
 | Project | Kind | Folder | Depends on | Summary |
 |---|---|---|---|---|
 | `LogLib` | static lib | `LogLib/` | spdlog | Wrapper around spdlog's asynchronous logger |
 | `ProtoLib` | static lib | `ProtoLib/` | protobuf | `.proto` files and generated code |
-| `ServerLib` | static lib | `ServerLib/` | common, ProtoLib, LogLib | All server logic |
+| `ServerLib` | static lib | `ServerLib/` | common, ProtoLib, LogLib | All logic of the single server |
+| `ChatLib` | static lib | `ChatLib/` | ProtoLib, wirecore (backend) | The LOBBY service of `ChatServer` |
+| `ChatServer` | executable | `ChatServer/` | ChatLib, wirecore (common) | LOBBY backend behind `GatewayServer` |
 | `NetworkServer` | executable | `NetworkServer/` | ServerLib | Thin server executable |
 | `NetworkClient` | executable | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | Interactive console chat client |
 | `DummyClient` | executable | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | Load-test client |
@@ -102,6 +106,9 @@ One folder = one CMake target = one vcxproj, all with the same name. The excepti
 | `smoke_test` | test | `tests/` | ServerLib | In-process end-to-end server test |
 | `app_test` | test | `tests/` | ServerLib | Config loading and start-up phases |
 | `dummy_client_test` | test | `tests/` | wirecore (common, lpn, testing) | DummyClient options, echo payload, rooms |
+| `chat_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | `ChatLib` behind a gateway, in one process |
+| `contract_single_test` | test | `tests/` | ServerLib, wirecore (lpn, testing) | LOBBY contract on the single server |
+| `contract_gateway_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | LOBBY contract on gateway + `ChatServer` |
 
 ### LogLib
 
@@ -128,7 +135,7 @@ Access goes through one singleton macro per module:
 
 ### ProtoLib
 
-Static library of the `.proto` files (`chat.proto`, `error_code.proto`, `lobby_config.proto`) and the
+Static library of the `.proto` files (`chat.proto`, `error_code.proto`, `lobby_config.proto`, `chat_config.proto`) and the
 protoc-generated code.
 
 - Generated code is not committed. CMake puts it in `<build>/ProtoLib/gen`, VS in `build\vs\gen`.
@@ -406,6 +413,67 @@ Not covered: sustained load (→ `DummyClient`), a failed accept.
 Note: session-count polling sleeps the thread inside a coroutine, which stalls the client event loop meanwhile.
 Cases that must keep receiving while waiting use the timer-based `sleep_for` coroutine.
 
+## Two processes: gateway + ChatServer
+
+The same chat service as `NetworkServer`, on wirecore's core. A client sees no difference.
+
+```
+client -- TCP, LPN --> GatewayServer -- ZeroMQ link --> ChatServer
+```
+
+| Process | From | Does |
+|---|---|---|
+| `GatewayServer` | wirecore | Client connections, framing, heartbeats, send queue limit. Forwards tunnel DATA over the link |
+| `ChatServer` | `ChatServer/`, `ChatLib/` | Login, chat, rooms, room list (`docs/protocol.md` section 8). Listens on `bind_port` |
+
+```
+ChatServer    --ip 127.0.0.1 --sid 0.0.11.1 --config ChatServer/chat_config.example.json
+GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config <gateway config file>
+```
+
+- The gateway config names the backend: `"backends":[{"sid":"0.0.11.1","endpoint":"tcp://127.0.0.1:19200"}]`.
+- The gateway's keys and the link are described in wirecore's `docs/architecture.md`.
+
+| `chat_config` key | Meaning | Default |
+|---|---|---|
+| `log`, `link`, `session_timeout_ms`, `threads` | As for wirecore's `EchoServer` | wirecore's |
+| `bind_port` | Port of the link, required | - |
+| `room.max_members` | Room size limit, 1..65535 | 300 |
+| `linger_ms` | How long a session stays after its tunnel closes. 0 is off | 30000 |
+
+Sessions and rooms:
+
+- A session is one LOBBY tunnel: (gateway sid, tunnel, ctx). ctx names the client connection on its gateway.
+- A session lives on one shard of `ChatServer`, picked by a hash of that key.
+- A room is owned by shard `room_id % threads`. The owner alone keeps the member list, so joins, leaves and lines are
+  ordered there. The other shards keep only their own members.
+- A line goes from the owner with one post to each shard that has members. Each of those shards sends one MULTICAST
+  record per gateway with members, the ctxs ascending.
+- So one line costs at most shards × gateways records, whatever the member count.
+
+Ordering: **every record to one session is sent by that session's shard.** So, as on the single server:
+
+- `chat_res` arrives before the sender's own `chat_noti`.
+- No room message arrives before `join_room_res` or after `leave_room_res`.
+- Every member sees a room's messages in the same order.
+
+Linger:
+
+- DISCONNECT of the LOBBY tunnel detaches the session. It leaves its room at once, and the other members get
+  `room_member_noti{joined=false}`.
+- A CONNECT on the same connection within `linger_ms` reattaches it: still logged in, in no room.
+- When the time ends, the session closes and the login is gone.
+- A new connection is a new ctx, so a new session.
+
+Link overload limit:
+
+- Each side queues at most `link.sndhwm` messages for the other (default 10000), each up to 256 KiB: about 2.5 GiB.
+- A send past that is refused, and the sender declares the other side dead. It logs `send refused`.
+- When the gateway falls that far behind, `ChatServer` drops every session of that gateway. The gateway then sees
+  silence and closes their LOBBY tunnels.
+- Batches the shards hand over for a dead peer are counted in `dropped_batches` of the link stats line.
+- The single server closes only the client that reads too slowly. The gateway does that too, by its send queue limit.
+
 ## Origin
 
 - A reduced rewrite of zeliard/EasyGameServer (MIT, 2013). Its notice is in `NOTICE`.
@@ -624,9 +692,10 @@ Every object that has a lifecycle uses these names, always in pairs:
 
 ## Tests
 
-Five are registered with CTest.
+Eight are registered with CTest.
 
-- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test` - executables; see "Projects".
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `contract_single_test`,
+  `contract_gateway_test` - executables; see "Projects".
 - `check_vs_sync` - a CMake script (`tests/check_vs_sync.cmake`) that checks the vcxproj and CMake source lists
   match. Not visible in the VS solution.
 
@@ -636,8 +705,8 @@ ctest --preset windows-msvc -R smoke_test --output-on-failure  # one
 .\build\vs\Debug\bin\smoke_test.exe                            # run the VS build directly
 ```
 
-- Every test calls `test_support::init()` (`tests/test_support.h`) on the first line of `main()`.
-  A new test executable must do the same.
+- Every test calls `test_support::init()` (`tests/test_support.h`) or, when it builds on wirecore,
+  `wirecore::testing::init()` on the first line of `main()`. A new test executable must do the same.
   - Turns off output buffering.
   - On Windows, CRT assertions, `abort` and access violations go to stderr **without a dialog**.
 - Investigate intermittent failures by running the executable dozens of times and counting failures

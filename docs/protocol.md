@@ -247,6 +247,7 @@ Rooms:
 - Every member sees the room's `chat_noti` and `room_member_noti` in the same order.
 - No packet of a room arrives before `join_room_res` or after `leave_room_res`. So `chat_noti` carries no room id.
 - Three ways out: `leave_room_req`, DISCONNECT of the LOBBY tunnel, closing the connection. Each sends `room_member_noti{joined=false}` to the other members.
+- With gateway + `ChatServer`, a login survives closing and reopening the LOBBY tunnel on the same connection within `linger_ms`. The session comes back in no room.
 - `room_member_noti` does not go to the member it names. There is no member list; `join_room_res` gives only the count.
 - `room_list_res` is a snapshot gathered from every shard; counts may have changed by the time it arrives.
 - The list is not paged: a room takes at most 12 bytes, so 65,000 rooms fit in a 1 MiB frame.
@@ -493,4 +494,4 @@ W2 (duplicate length field) was removed; only its number remains.
 | P4 | Message scope | Chat messages only (`ProtoLib/chat.proto`, `ProtoLib/error_code.proto`) | Authentication, accounts and DB are out of scope |
 | P5 | Default server sid | `0.0.11.1` (domain 0, idc 0, type LOBBY, id 1). Changeable with `--sid` | Anycast CONNECTs are accepted with this value |
 
-Build integration (CMake, VS solution): `docs/specs/2026-09-17-asio-cmake-migration-design.md` section 4.2.
+Build integration (CMake, VS solution): `docs/build.md`.

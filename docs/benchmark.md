@@ -4,6 +4,7 @@ English | [한국어](benchmark.ko.md)
 
 Load measurements of `NetworkServer` with `DummyClient`, how to repeat them, and what they do and do not show.
 `DummyClient` and its statistics line are in `docs/architecture.md`.
+`GatewayServer` with `EchoServer` or `ChatServer` is in "Gateway measurements" at the end.
 
 ## Method
 
@@ -374,3 +375,273 @@ calls were counted with an `LD_PRELOAD` shim, because `syscw` in `/proc/<pid>/io
   (limit 128) needs a lower `backlog` or a raised limit; a burst of 1000 needs both at 1024 or more.
   `tools/bench.sh` keeps starting the client processes 0.25 s apart, so the tables above do not show this.
   `netstat -s` without sudo showed only zero counters, so the kernel path is inferred, not observed.
+
+## Gateway measurements
+
+`GatewayServer` with a backend, over wirecore's link (`docs/architecture.md`, "Two processes: gateway + ChatServer").
+They run in 3 stages (`docs/specs/2026-12-27-chat-server-design.md`, section 9).
+
+| Stage | Compares | Measures |
+|---|---|---|
+| 1 | `GatewayServer` + wirecore's `EchoServer` | The baseline of the two processes |
+| 2 | `ChatServer` against `EchoServer --mode multicast` | The cost of the chat logic |
+| 3 | `GatewayServer` + `ChatServer` against `NetworkServer` | The cost of the second process |
+
+There is no pass bar. The numbers are recorded.
+
+### `tools/bench_gateway.sh`
+
+It starts the servers and the clients on one Linux machine and connects them over loopback. It prints one Markdown
+table row per gateway thread count × session count. The settings and one line per run go to stderr.
+
+```
+cmake --preset linux-release && cmake --build --preset linux-release
+tools/bench_gateway.sh --mode echo --threads "1 2 4 8" --sessions "1000"
+tools/bench_gateway.sh --mode chat --group-size 100 --sessions 3000 --clients 10 --threads 4
+tools/bench_gateway.sh --mode chat --rooms 10 --sessions 1000 --clients 8 --threads 4
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--bin <dir>` | `build/linux-release/bin` | Executables |
+| `--mode` | `echo` | Load, in the next table |
+| `--threads "..."` | `"1 2 4 8"` | Gateway thread counts |
+| `--backend-threads` | 4 | Threads of each backend |
+| `--echo-servers` | 1 | `EchoServer` processes. The gateway splits sessions over them by anycast. `chat`: 1 only |
+| `--sessions "..."` | `"1000"` | Total session counts |
+| `--clients` | 8 | `DummyClient` processes that share the sessions |
+| `--window` | 1 (`sink`: 0) | DATA in flight per session; 0 = open loop. Not for `chat` |
+| `--interval-ms` | 1000 | Send period of the open loop and of chat lines |
+| `--payload-bytes` | 32 | DATA payload size. Not for `chat` |
+| `--group-size` | 100 | Sessions of one multicast group, or of one room in `chat` |
+| `--rooms` | 0 | `chat`: 0 = fixed rooms of `--group-size`; above 0, `DummyClient` `--rooms` (random rooms) |
+| `--chats-per-room` | 10 | `chat` with `--rooms`: lines before a session changes rooms |
+| `--duration` | 20 | Seconds each client runs |
+| `--repeat` | 3 | Runs per row |
+| `--port` | 19100 | Gateway port. Backend k (from 1) uses `port+1+k` |
+| `--bind-aliases` | 1 | Above 1, client process i connects from `127.0.0.<2 + i % A>` |
+| `--shard-hash mixed\|identity` | key not written | `EchoServer` `shard_hash`. `identity` is for measurement only |
+| `--gateway-log-level warn\|info` | `info` | Gateway `log.level`. `warn` logs no link stats, so `gateway dropped_batches` is `-` |
+
+| `--mode` | Backend | `DummyClient` `--mode` |
+|---|---|---|
+| `echo` | `EchoServer` `mode` `echo` | `echo` |
+| `sink` | `EchoServer` `mode` `sink` | `echo`, open loop only |
+| `multicast` | `EchoServer` `mode` `multicast` | `echo` |
+| `idle` | `EchoServer` `mode` `echo` | `idle` |
+| `chat` | `ChatServer` | `chat` |
+
+Rooms in `chat`:
+
+- `DummyClient` numbers the rooms of every process from 1. So the script gives each process
+  `--room-size group-size / clients`.
+- `--group-size` must be a multiple of `--clients`, and each `--sessions` value a multiple of `--group-size`.
+- `room.max_members` is `--group-size` for fixed rooms and 300 with `--rooms`.
+- It warns when fewer rooms were joined than there are sessions, or when a join was refused as full.
+
+One run:
+
+1. Start the backends and `GatewayServer` with config files in a temporary directory. Backends log at `info`.
+2. Wait 1 second. Start the client processes 0.25 seconds apart, each with its own range of `--first-index`.
+3. Wait for every client to exit. Read the CPU time and peak memory of the servers from `/proc`.
+4. Stop the servers with SIGINT. They write their link stats and `EchoServer` its DATA count.
+
+Each value is the median of the runs of the row. `opened` and `connected` are the minimum, `dropped_batches` the sum.
+
+| Column | Value |
+|---|---|
+| `msg/s` | Messages the clients received / `--duration` (`chat`: `chat_noti`). `sink`: DATA the backends counted / `--duration` |
+| `p50 ms` | Round trip: median of the client processes' p50. `-` in `sink`, `idle`, or with no latency sample |
+| `p99 ms` | Largest of the client processes' p99. `-` as for `p50 ms` |
+| `gateway CPU %` | CPU time of the gateway / time from the first client start to the last client exit. 100 = one core |
+| `backend CPU %` | The same, summed over the backends |
+| `client CPU % (max)` | The busiest client process |
+| `opened` | Sessions that opened their tunnel (`chat`: that logged in) |
+| `connected` | Sessions still connected at the end |
+| `gateway MB` | Peak resident memory (`VmHWM`) of the gateway |
+| `backend MB` | The same, summed over the backends |
+| `gateway dropped_batches` | `dropped_batches` of the gateway's link stats line |
+| `backend dropped_batches` | The same, summed over the backends |
+
+- It raises the soft descriptor limit to the hard limit. It stops with the needed value when the hard limit is too
+  low, or when the sessions per source address exceed `net.ipv4.ip_local_port_range`.
+- With `--bind-aliases` above 1 it warns when client ports in TIME_WAIT could run out.
+- It warns when a client opened fewer sessions than asked.
+- A server that does not stop within 30 seconds is killed, and the script fails. That run is discarded.
+
+Limits:
+
+- One client process has one thread. A `client CPU %` near 100 means the client is the limit: raise `--clients`.
+- `--duration` includes connecting, so `msg/s` is below the steady rate when the servers keep up. When a server is
+  saturated it can be above it, by up to about `0.25*(clients-1)/duration`.
+- In `multicast` and `chat`, `msg/s` counts deliveries: one line to a group of N counts N times.
+
+### Gateway: method and environment
+
+| Item | Value |
+|---|---|
+| Date | 2026-12-27 |
+| Commit | strandwire `9cf4888`, wirecore `809cbf1`, preset `linux-release` |
+| OS | Ubuntu 22.04.5 LTS on WSL2, kernel 6.18 |
+| CPU | Intel Core i9-13900HX: 8 P-cores with 2 threads each, 16 E-cores, 32 logical CPUs |
+| Memory | 15.5 GB given to WSL2 |
+| Compiler | g++ 11.4 |
+| OS limits | `ulimit -n` hard 1048576, `net.core.somaxconn` 4096, `ip_local_port_range` 32768-60999 |
+
+- Gateway and backend logged at `info` in every run here. `NetworkServer` logged at `warn`, as `tools/bench.sh` sets.
+- Every run had `dropped_batches` 0 in every process. Every session opened and stayed connected.
+- A refused link send closes the LOBBY tunnels, and then `connected` drops. It did not.
+
+### Results: stage 1, baseline
+
+`--sessions 1000 --clients 8 --duration 60 --repeat 3`. Echo: `--mode echo --backend-threads 4`.
+
+| `--window` | threads | msg/s | p50 ms | p99 ms | gateway CPU % | backend CPU % | client CPU % (max) |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | 163327 | 6.233 | 8.157 | 109 | 20 | 11 |
+| 1 | 2 | 242285 | 4.024 | 8.653 | 218 | 42 | 24 |
+| 1 | 4 | 532334 | 1.851 | 3.147 | 431 | 113 | 62 |
+| 1 | 8 | 680119 | 1.429 | 2.657 | 751 | 171 | 88 |
+| 8 | 1 | 481784 | 16.522 | 24.93 | 110 | 22 | 13 |
+| 8 | 2 | 835293 | 9.663 | 12.956 | 215 | 42 | 25 |
+| 8 | 4 | 1282800 | 5.873 | 14.139 | 416 | 90 | 61 |
+| 8 | 8 | 1871800 | 4.108 | 7.236 | 661 | 144 | 90 |
+
+Multicast: `--mode multicast --window 0 --interval-ms 1000 --backend-threads 1`. One backend shard, so that a group of
+300 or 1000 can fill. A full group of N gets N² deliveries per second.
+
+| group | offered msg/s | threads | msg/s | p50 ms | p99 ms | gateway CPU % | backend CPU % | client CPU % (max) |
+|---|---|---|---|---|---|---|---|---|
+| 100 | 100000 | 1 | 99801 | 0.432 | 1.257 | 30 | 8 | 3 |
+| 100 | 100000 | 2 | 99798 | 0.474 | 2.688 | 41 | 10 | 4 |
+| 100 | 100000 | 4 | 99809 | 0.412 | 1.025 | 42 | 9 | 4 |
+| 100 | 100000 | 8 | 99827 | 0.493 | 1.465 | 66 | 11 | 5 |
+| 300 | 280000 | 1 | 278893 | 0.843 | 2.648 | 57 | 7 | 8 |
+| 300 | 280000 | 2 | 278927 | 0.569 | 1.419 | 65 | 8 | 8 |
+| 300 | 280000 | 4 | 278912 | 0.520 | 1.067 | 72 | 8 | 9 |
+| 300 | 280000 | 8 | 278874 | 0.528 | 1.15 | 95 | 9 | 11 |
+| 1000 | 1000000 | 1 | 988147 | 2.529 | 9.13 | 90 | 5 | 17 |
+| 1000 | 1000000 | 2 | 988110 | 1.819 | 4.709 | 154 | 7 | 23 |
+| 1000 | 1000000 | 4 | 988250 | 1.101 | 2.95 | 214 | 10 | 31 |
+| 1000 | 1000000 | 8 | 988175 | 1.128 | 2.668 | 305 | 13 | 45 |
+
+Against the earlier record. It was measured on the same machine, with the gateway and `EchoServer` as they were before
+their code moved to wirecore.
+
+| Load | threads | earlier msg/s | msg/s above | p50 ms earlier / above |
+|---|---|---|---|---|
+| echo, window 1 | 1 | 182915 | 163327 | 5.610 / 6.233 |
+| echo, window 1 | 4 | 582999 | 532334 | 1.698 / 1.851 |
+| echo, window 1 | 8 | 773085 | 680119 | 1.262 / 1.429 |
+| echo, window 8 | 4 | 1752200 | 1282800 | 4.593 / 5.873 |
+| echo, window 8 | 8 | 2516760 | 1871800 | 3.152 / 4.108 |
+| multicast, 1000 | 1 | 988236 | 988147 | 1.899 / 2.529 |
+
+The echo rows are lower than the record. To separate the machine from the code, the older build and this one then
+took turns, with the same `DummyClient` and `--duration 30`. One warm-up run of each was discarded. Each value is the
+median of 3 runs, with the range in brackets.
+
+| Load | threads | older build msg/s | this build msg/s |
+|---|---|---|---|
+| echo, window 8 | 4 | 1784010 (1744550-1784990) | 1543380 (1495440-1568160) |
+| echo, window 8 | 8 | 1969940 (1835650-2181890) | 1936560 (1830340-2135280) |
+| echo, window 1 | 4 | 501571 (473658-537540) | 433749 (400731-514689) |
+
+- At 8 threads the two builds are equal, and both are below the record of 2516760. That part is the machine's state.
+- At window 8 and 4 threads the older build repeats the record (1752200). This build is 13 % lower, and the ranges do
+  not overlap. Its gateway CPU is the same, so each DATA costs more. It was not profiled.
+- At window 1 and 4 threads the median is 14 % lower. The ranges overlap.
+
+These parts of the earlier record were not measured again. They are results of that older build.
+
+| Load | Result |
+|---|---|
+| `sink`, 1000 to 100000 DATA per second | The servers kept up. At 100000: gateway 113-192 % CPU, backend 98-120 % |
+| 2 and 4 `EchoServer` processes, window 1, 8 threads | msg/s 773085, 745793, 613750 with 1, 2, 4 processes |
+| `idle`, 100000 connections, 4 gateway threads | 459 MB (4.7 KB per session), gateway 75-80 % CPU, backend 26-32 % |
+| `EchoServer` killed with SIGKILL, 10000 sessions | Gateway noticed at +0.060 s; every tunnel closed by +0.102 s |
+| `GatewayServer` killed with SIGKILL, 10000 sessions | `EchoServer` dropped every session at +0.945 s |
+
+### Results: stage 2, chat logic cost
+
+3000 sessions, `--clients 10`, `--threads 4` (gateway), `--interval-ms 1000`, `--duration 30`. Rooms of N against
+multicast groups of N.
+
+- `ChatServer`: `--mode chat --group-size N`, with `--backend-threads` 1 and 4.
+- Baseline: `--mode multicast --window 0 --payload-bytes 64 --group-size N --backend-threads 1`. 64 bytes is about the
+  size of one `chat_noti` here. One shard, so that every group fills.
+- The three took turns. One warm-up run of each was discarded. Each value is the median of 3 runs, with the range in
+  brackets.
+
+| N | offered msg/s | backend | msg/s | p50 ms | p99 ms | gateway CPU % | backend CPU % | client CPU % (max) |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 30000 | `EchoServer`, 1 | 29918 (29912-29920) | 0.286 (0.246-0.290) | 0.573 (0.573-0.800) | 56 (49-59) | 23 (19-24) | 2 |
+| 10 | 30000 | `ChatServer`, 1 | 28827 (28820-28828) | 0.319 (0.296-0.379) | 0.776 (0.655-12.034) | 71 (66-102) | 25 (23-31) | 4 |
+| 10 | 30000 | `ChatServer`, 4 | 28834 (28833-28844) | 0.418 (0.412-0.439) | 1.018 (0.944-1.209) | 88 (82-88) | 60 (56-61) | 5 |
+| 100 | 300000 | `EchoServer`, 1 | 299177 (298725-299383) | 0.661 (0.573-1.701) | 32.894 (22.334-81.260) | 157 (134-257) | 29 (25-40) | 14 |
+| 100 | 300000 | `ChatServer`, 1 | 287649 (279816-287699) | 0.603 (0.548-5.254) | 9.089 (2.127-244.214) | 236 (228-339) | 27 (25-27) | 20 |
+| 100 | 300000 | `ChatServer`, 4 | 287802 (287670-287809) | 1.086 (1.024-1.166) | 8.356 (5.693-24.244) | 305 (303-310) | 72 (72-77) | 31 |
+| 300 | 900000 | `EchoServer`, 1 | 897919 (897855-897948) | 1.406 (1.079-1.549) | 3.309 (2.553-4.843) | 255 (227-268) | 21 (20-23) | 26 |
+| 300 | 900000 | `ChatServer`, 1 | 863555 (863398-863983) | 1.610 (1.097-2.040) | 7.020 (5.009-7.429) | 323 (306-336) | 19 (18-19) | 36 |
+| 300 | 900000 | `ChatServer`, 4 | 862898 (862141-863451) | 9.211 (7.256-10.510) | 17.983 (16.515-18.452) | 386 (384-388) | 64 (62-64) | 48 |
+
+- Every side kept up. A chat session starts to talk after login and join, so `chat` shows about 96 % of the offered
+  load.
+- With 1 thread, `ChatServer` uses as much CPU as `EchoServer` (19-27 % against 21-29 %). The chat logic is not a
+  visible cost of the backend.
+- The gateway uses 26 to 50 % more CPU behind `ChatServer` with 1 thread. Why was not separated. Two things differ:
+  - A room spans all 10 client processes. An `EchoServer` group is filled in arrival order, so mostly by one or two.
+  - Every chat line also gets a `chat_res`.
+- `ChatServer` with 4 threads costs 2.4 to 3.4 times the backend CPU of 1 thread. A line goes to each shard with
+  members, and each of those shards sends its own MULTICAST record. The gateway handles up to 4 records per line.
+- At N = 300, 4 threads also raise p50 from 1.6 to 9.2 ms. One thread is enough for this load.
+- The N = 100 rows are noisy: p99 ran from 2 to 244 ms between runs.
+
+### Results: stage 3, gateway + `ChatServer` against `NetworkServer`
+
+1000 sessions, 8 client processes, random rooms (`--rooms K --chats-per-room 10`), `--duration 20`.
+
+- `NetworkServer`: `tools/bench.sh --threads T`.
+- Gateway pair: `tools/bench_gateway.sh --mode chat --threads T --backend-threads T`.
+- The two took turns. One warm-up run of each was discarded. Each value is the median of 3 runs, with the range in
+  brackets.
+- For the pair, CPU is written as gateway + `ChatServer`.
+
+| K | interval ms | T | server | msg/s | p50 ms | p99 ms | server CPU % | client CPU % (max) |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 1000 | 1 | single | 95707 (95484-95747) | 0.222 (0.219-0.243) | 1.592 (1.379-4.153) | 30 | 5 |
+| 10 | 1000 | 1 | pair | 95684 (95662-95720) | 0.271 (0.267-0.275) | 1.537 (1.224-1.965) | 34 + 8 | 4 |
+| 10 | 1000 | 4 | single | 95568 (95554-95635) | 0.210 (0.196-0.227) | 0.557 (0.545-0.605) | 54 | 7 |
+| 10 | 1000 | 4 | pair | 95708 (95631-95894) | 0.372 (0.368-0.386) | 1.005 (0.876-1.314) | 63 + 19 | 8 |
+| 10 | 1000 | 8 | single | 95756 (95396-95978) | 0.231 (0.217-0.232) | 0.744 (0.718-0.827) | 74 | 7 |
+| 10 | 1000 | 8 | pair | 95836 (95708-96389) | 0.430 (0.421-0.445) | 1.287 (1.278-1.460) | 100 + 29 | 7 |
+| 10 | 100 | 1 | single | 941316 (937599-942532) | 10.681 (10.504-12.159) | 15.897 (15.870-16.108) | 90 | 23 |
+| 10 | 100 | 1 | pair | 938177 (935664-938679) | 10.979 (10.713-11.319) | 15.959 (15.011-16.266) | 104 + 8 | 25 |
+| 10 | 100 | 4 | single | 967660 (965635-967835) | 0.989 (0.842-1.237) | 3.359 (2.624-3.398) | 370 | 64 |
+| 10 | 100 | 4 | pair | 963941 (963452-965781) | 1.978 (1.642-2.160) | 5.087 (4.961-5.824) | 391 + 164 | 72 |
+| 10 | 100 | 8 | single | 967850 (967455-968532) | 0.651 (0.593-0.751) | 2.818 (2.308-3.089) | 561 | 84 |
+| 10 | 100 | 8 | pair | 964411 (961651-965225) | 1.862 (1.822-2.471) | 4.917 (4.879-6.314) | 644 + 290 | 78 |
+| 4 | 100 | 1 | single | 2303438 (2302160-2311810) | 16.665 (14.529-18.282) | 36.773 (28.270-40.670) | 91 | 41 |
+| 4 | 100 | 1 | pair | 2286970 (2262410-2302930) | 15.930 (13.593-20.845) | 41.098 (32.154-41.698) | 95 + 7 | 43 |
+| 4 | 100 | 4 | single | 2296560 (2130680-2368880) | 5.754 (4.072-6.789) | 171.520 (78.338-383.921) | 360 | 94 |
+| 4 | 100 | 4 | pair | 2344830 (1475901-2345250) | 8.096 (4.788-78.442) | 151.644 (55.148-983.155) | 429 + 186 | 102 |
+| 4 | 100 | 8 | single | 2373570 (2349830-2394380) | 2.315 (1.611-4.291) | 60.988 (20.742-101.541) | 673 | 103 |
+| 4 | 100 | 8 | pair | 1902210 (1831700-2291500) | 40.237 (6.513-44.608) | 302.809 (148.184-335.640) | 767 + 340 | 95 |
+
+- Up to 960k msg/s the pair delivers what the single server delivers.
+- The pair costs more CPU: 1.1 to 1.4 times with 1 thread, 1.5 to 1.7 times with 4 or 8 threads.
+- Its p50 is higher: 1.0 to 1.2 times with 1 thread, 1.8 to 2.9 times with 4 or 8, at K = 10.
+- At K = 4 with 8 threads the pair is behind: 1.90M against 2.37M msg/s, p50 40 ms against 2.3 ms.
+  - Gateway 767 % and `ChatServer` 340 %, against 673 % for the single server.
+  - The client processes are at about 100 %, and 8 + 8 server threads and 8 clients share the machine. The server's
+    own limit is not measured here.
+- At K = 4 with 4 or 8 threads the clients are the limit, so those rows vary between runs.
+- With `--rooms 4` a room can reach the cap of 300. Two pair runs had joins refused as full (2 and 23).
+
+### Gateway: what this does not show
+
+- A network. Servers and clients share one machine over loopback, under WSL2.
+- The limit of the pair. In the heaviest rows the clients are saturated.
+- Where the pair's extra CPU goes. Nothing was profiled.
+- Which core a thread ran on. The CPU has P- and E-cores.
+- macOS. `bench_gateway.sh` runs on Linux only.

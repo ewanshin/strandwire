@@ -247,6 +247,7 @@ for each byte b of the name:
 - 모든 멤버가 방의 `chat_noti`와 `room_member_noti`를 같은 순서로 본다.
 - 방의 패킷은 `join_room_res` 전에도, `leave_room_res` 뒤에도 오지 않는다. 그래서 `chat_noti`에 방 id가 없다.
 - 나가는 방법은 셋이다: `leave_room_req`, LOBBY 터널의 DISCONNECT, 연결 끊기. 어느 쪽이든 다른 멤버들에게 `room_member_noti{joined=false}`가 간다.
+- gateway + `ChatServer`에서는 같은 연결에서 LOBBY 터널을 닫고 `linger_ms` 안에 다시 열면 로그인이 남는다. 세션은 방 없이 돌아온다.
 - `room_member_noti`는 그것이 가리키는 멤버에게는 가지 않는다. 멤버 목록은 없다. `join_room_res`는 인원 수만 준다.
 - `room_list_res`는 모든 샤드에서 모은 순간 상태다. 도착할 때쯤 인원이 바뀌었을 수 있다.
 - 목록은 페이지로 나누지 않는다: 방 하나가 최대 12바이트라서 방 65,000개도 1 MiB 프레임에 들어간다.
@@ -493,4 +494,4 @@ W2(중복 길이 필드)는 제거되었다. 번호만 남아 있다.
 | P4 | 메시지 범위 | 채팅 메시지만 (`ProtoLib/chat.proto`, `ProtoLib/error_code.proto`) | 인증, 계정, DB는 범위 밖이다 |
 | P5 | 서버 sid 기본값 | `0.0.11.1` (domain 0, idc 0, type LOBBY, id 1). `--sid`로 바꿀 수 있다 | anycast CONNECT는 이 값으로 수락한다 |
 
-빌드 통합 (CMake, VS 솔루션): `docs/specs/2026-09-17-asio-cmake-migration-design.md` 4.2절.
+빌드 통합 (CMake, VS 솔루션): `docs/build.ko.md`.
