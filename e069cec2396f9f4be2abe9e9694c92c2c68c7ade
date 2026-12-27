@@ -1,0 +1,6 @@
+wirecore 위의 채팅 서버 설계를 더함
+
+strandwire는 wirecore의 GatewayServer와 새 ChatServer가 된다. 2a는 단일 서버
+옆에 ChatServer와 gateway 클라이언트를 더하고, 계약 하나를 양쪽에서 확인하고
+잰다. 2b는 단일 서버에 태그를 달고 지운다. 세션 유지와 link 과부하 한계는
+사용자 결정이다.
