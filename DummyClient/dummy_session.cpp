@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <optional>
 #include <random>
 #include <system_error>
 
@@ -127,10 +128,23 @@ asio::awaitable<void> dummy_session::run(asio::ip::tcp::endpoint target)
         const lpn::sid anycast{0, 0, LOBBY_ID, 0};
         lpn::write_frame(socket_, lpn::make_tunnel(LOBBY, lpn::packet_type::connect, anycast.value()));
 
+        // One read takes the frames that have arrived, up to the reader's 1 KB. Two reads per frame (length, body) made
+        // the load generator reach its limit before the servers. on_frame may close the session; the frames after that
+        // are dropped.
+        //
+        // 읽기 한 번이 도착한 프레임들을 가져온다(reader의 1 KB까지). 프레임마다 두 번(길이, 본문) 읽으면 서버보다
+        // 부하 발생기가 먼저 한계에 닿았다. on_frame이 세션을 닫을 수 있다. 그 뒤의 프레임은 버린다.
+        lpn::frame_reader reader;
         for (;;)
         {
-            const lpn::frame f = co_await lpn::read_frame(socket_);
-            on_frame(f);
+            reader.commit(co_await socket_.async_read_some(reader.prepare(), asio::use_awaitable));
+            while (socket_.is_open())
+            {
+                const std::optional<lpn::frame> f = reader.next();
+                if (!f)
+                    break;
+                on_frame(*f);
+            }
         }
     }
     catch (const std::system_error& e)
