@@ -312,7 +312,7 @@ from a client. The scenarios include no server header, so they check the wire an
 | `test_send_queue_overflow` | A client that stops reading is closed after 40-90 lines of 32 KiB, depending on the OS's socket buffers. The sender in the same room stays and gets every `chat_res` |
 | `test_broadcast_load` | 40 clients in one room send 25 lines each at once. Every client receives all 1000, each sender's in order |
 | `test_close_during_write` | The gateway closes a session while its answer is being sent, 100 times |
-| `test_fuzz_frames` | 150 connections send 1-12 random frames each (fixed seed). Each is answered, closed, or given up on after 500 ms. A client already in a room is still there afterwards and gets a chat line |
+| `test_fuzz_frames` | 150 connections send 1-12 random frames each (fixed seed). The bytes decide what must follow: a malformed frame closes the connection, legal ones get every heartbeat answered unless `ChatServer` refuses a payload, and a partial frame is waited for. A client already in a room chats during every round and is still there afterwards |
 | `test_max_sessions_enforced` | A connection above the limit is closed. The ones inside stay |
 | `test_backlog_above_os_limit`, `test_max_sessions_above_file_limit` | Limits the OS cannot hold are refused before the port is taken. Skipped on Windows, which has no such limits |
 | `test_connect_before_start` | A client that connects between `init_instance()` and `start()` is served once `start()` ran |

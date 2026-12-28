@@ -442,16 +442,84 @@ void test_close_during_write()
     CHECK(host.gateway().backends_up() == 1);
 }
 
+// What the bytes of one connection must lead to, by the frame rules of the protocol document. Written apart from the
+// server's own decoder, so that a check missing there does not go missing here too.
+//
+// 연결 하나의 바이트가 어떤 결과를 내야 하는지를 프로토콜 문서의 프레임 규칙으로 정한다. 서버의 디코더와 따로 쓴다.
+// 그래야 거기서 빠진 검사가 여기서도 빠지지 않는다.
+struct stream_verdict
+{
+    enum class kind
+    {
+        whole,    // every frame is legal and complete / 모든 프레임이 맞고 온전하다
+        partial,  // the last frame waits for more bytes / 마지막 프레임이 바이트를 더 기다린다
+        malformed // a frame breaks the rules: the gateway must close / 규칙을 깬 프레임이 있다: gateway가 닫아야 한다
+    };
+    kind what = kind::whole;
+    int noops = 0; // noop_req before the end or the bad frame / 끝이나 잘못된 프레임 앞의 noop_req 수
+    // DATA reached ChatServer, which closes a session whose payload does not parse
+    // DATA가 ChatServer에 간다. ChatServer는 페이로드가 파싱되지 않는 세션을 닫는다
+    bool to_backend = false;
+};
+
+stream_verdict judge(const std::vector<char>& bytes)
+{
+    stream_verdict v;
+    std::size_t at = 0;
+    while (at < bytes.size())
+    {
+        v.what = stream_verdict::kind::partial;
+        if (bytes.size() - at < lpn::FRAME_LEN_SIZE)
+        {
+            return v;
+        }
+        const std::size_t len = lpn::get_u32(bytes.data() + at);
+        if (len < lpn::LPN_HEADER_SIZE || len > lpn::MAX_FRAME_SIZE)
+        {
+            v.what = stream_verdict::kind::malformed;
+            return v;
+        }
+        at += lpn::FRAME_LEN_SIZE;
+        if (bytes.size() - at < len)
+        {
+            return v;
+        }
+        const auto type = static_cast<lpn::packet_type>(bytes[at]);
+        const auto param = static_cast<std::uint8_t>(bytes[at + 1]);
+        if (lpn::is_tunnel_packet(type))
+        {
+            const std::size_t head = lpn::LPN_HEADER_SIZE + lpn::SERVER_SID_SIZE;
+            const std::size_t payload = len < head ? 0 : len - head;
+            const bool short_data = type == lpn::packet_type::data && payload > 0 && payload < lpn::MSGID_SIZE;
+            if (param >= lpn::TUNNEL_COUNT || len < head || short_data)
+            {
+                v.what = stream_verdict::kind::malformed;
+                return v;
+            }
+            v.to_backend = v.to_backend || (type == lpn::packet_type::data && payload > 0);
+        }
+        else if (type == lpn::packet_type::heartbeat &&
+                 param == static_cast<std::uint8_t>(lpn::heartbeat_command::noop_req))
+        {
+            ++v.noops;
+        }
+        at += len;
+        v.what = stream_verdict::kind::whole;
+    }
+    return v;
+}
+
 // Fuzzing over the network: each connection sends random frames, mostly well-framed with a defined type, a tunnel id
-// near the limit and a payload behind a known msgid, sometimes raw noise. The connection may be answered or closed.
-// Neither process may go down, the link between them must stay up, and a client that was there before must still be
-// in its room. Fixed seed, so a failure repeats. protobuf logging is silenced meanwhile (random strings are not
-// UTF-8).
+// near the limit and a payload behind a known msgid, sometimes raw noise. judge() says what must follow: malformed
+// bytes close the connection, whole ones get every heartbeat answered, and a partial frame is waited for. Meanwhile a
+// client that was there before keeps chatting in its room. Neither process may go down and the link between them must
+// stay up. Fixed seed, so a failure repeats. protobuf logging is silenced meanwhile (random strings are not UTF-8).
 //
 // 네트워크를 거친 퍼징: 연결마다 임의 프레임을 보낸다. 대부분은 프레임 경계가 맞고 정의된 type, 한계 근처의 터널 id,
-// 알려진 msgid 뒤의 페이로드를 갖는다. 가끔은 날것의 잡음이다. 연결은 응답을 받을 수도 닫힐 수도 있다. 어느 쪽 서버도
-// 죽으면 안 되고, 둘 사이의 link는 살아 있어야 하며, 먼저 와 있던 클라이언트는 여전히 방에 있어야 한다. 시드가 고정이라
-// 실패가 재현된다. 그동안 protobuf 로그를 끈다(임의 문자열은 UTF-8이 아니다).
+// 알려진 msgid 뒤의 페이로드를 갖는다. 가끔은 날것의 잡음이다. 무엇이 따라와야 하는지는 judge()가 정한다: 잘못된
+// 바이트는 연결을 닫고, 온전하면 모든 하트비트에 답이 오고, 덜 온 프레임은 기다린다. 그동안 먼저 와 있던 클라이언트는
+// 자기 방에서 계속 채팅한다. 어느 쪽 서버도 죽으면 안 되고 둘 사이의 link는 살아 있어야 한다. 시드가 고정이라 실패가
+// 재현된다. 그동안 protobuf 로그를 끈다(임의 문자열은 UTF-8이 아니다).
 void test_fuzz_frames()
 {
     // far from the ids a random payload produces, so no fuzzing client joins it
@@ -473,8 +541,20 @@ void test_fuzz_frames()
     asio::io_context io;
     async_client bystander(io);
     int answered = 0;
-    int closed = 0;
+    int closed = 0;           // because of a malformed frame / 잘못된 프레임 때문에
+    int closed_by_server = 0; // because of a payload ChatServer refused / ChatServer가 거부한 페이로드 때문에
+    int waiting = 0;
     bool done = false;
+
+    // one line and its two answers / 채팅 한 줄과 그 답 둘
+    const auto chat_once = [](async_client& who, std::string text) -> asio::awaitable<void>
+    {
+        chat::chat_req req;
+        req.set_text(text);
+        co_await who.send_msg(req);
+        CHECK((co_await who.expect<chat::chat_res>()).error_code_() == nserror::SUCCESS);
+        CHECK((co_await who.expect<chat::chat_noti>()).text() == text);
+    };
 
     asio::co_spawn(
         io,
@@ -532,40 +612,94 @@ void test_fuzz_frames()
                 const std::vector<char> hb = lpn::encode(lpn::make_heartbeat(lpn::heartbeat_command::noop_req));
                 out.insert(out.end(), hb.begin(), hb.end());
 
-                bool got_reply = false;
+                // Sometimes the end comes in a second write, so the gateway has to put a frame together, or never.
+                // 가끔은 끝부분이 두 번째 쓰기로 와서 gateway가 프레임을 이어 붙여야 하거나, 끝내 오지 않는다.
+                std::size_t late = rnd(4) == 0 ? 1 + rnd(static_cast<std::uint32_t>(hb.size()) - 1) : 0;
+                if (late > 0 && rnd(2) == 0)
+                {
+                    out.resize(out.size() - late);
+                    late = 0;
+                }
+                const stream_verdict expected = judge(out);
+                const bool stays_open = expected.what == stream_verdict::kind::partial;
+
+                int replies = 0;
+                // shared with the timer handler, like c
+                // c처럼 타이머 핸들러와 공유한다
+                const auto timed_out = std::make_shared<bool>(false);
+                asio::steady_timer limit(io);
                 try
                 {
-                    co_await asio::async_write(c->socket, asio::buffer(out), asio::use_awaitable);
-                    // Noise may leave the server waiting for the rest of a frame: give up after a while.
-                    // 잡음 때문에 서버가 프레임의 나머지를 기다릴 수 있다. 잠시 뒤 포기한다.
-                    asio::steady_timer limit(io);
-                    limit.expires_after(500ms);
+                    co_await asio::async_write(c->socket, asio::buffer(out.data(), out.size() - late),
+                                               asio::use_awaitable);
+                    // The bystander's line is answered while this connection is being handled.
+                    // 이 연결이 처리되는 동안 먼저 와 있던 클라이언트의 줄에 답이 온다.
+                    co_await chat_once(bystander, "round " + std::to_string(round));
+                    if (late > 0)
+                    {
+                        co_await asio::async_write(c->socket, asio::buffer(out.data() + out.size() - late, late),
+                                                   asio::use_awaitable);
+                    }
+                    // Long for an answer or a close that must come, short for a frame that stays partial.
+                    // 와야 하는 답이나 닫힘은 오래 기다리고, 덜 온 채로 남는 프레임은 짧게 기다린다.
+                    limit.expires_after(stays_open ? 200ms : 5000ms);
                     limit.async_wait(
-                        [c](const std::error_code& ec)
+                        [c, timed_out](const std::error_code& ec)
                         {
                             if (!ec)
                             {
+                                *timed_out = true;
                                 c->socket.close();
                             }
                         });
-                    while (!got_reply)
+                    while (expected.what != stream_verdict::kind::whole || replies < expected.noops)
                     {
                         const lpn::frame f = co_await c->read();
-                        got_reply = f.type == lpn::packet_type::heartbeat &&
-                                    f.param == static_cast<std::uint8_t>(lpn::heartbeat_command::noop_res);
+                        replies += f.type == lpn::packet_type::heartbeat &&
+                                   f.param == static_cast<std::uint8_t>(lpn::heartbeat_command::noop_res);
                     }
-                    limit.cancel();
                 }
                 catch (const std::system_error&)
                 {}
+                limit.cancel();
                 // Close now: the cancelled timer handler keeps c alive until it runs, and wait_for_count below
                 // blocks this thread.
                 //
                 // 지금 닫는다: 취소된 타이머 핸들러는 실행될 때까지 c를 살려 두고, 아래 wait_for_count는 이 스레드를
                 // 막는다.
+                const bool all_answered = expected.what == stream_verdict::kind::whole && replies == expected.noops;
+                const bool was_closed = !all_answered && !*timed_out;
                 std::error_code ignored;
                 c->socket.close(ignored);
-                ++(got_reply ? answered : closed);
+
+                if (expected.what == stream_verdict::kind::malformed)
+                {
+                    if (!was_closed)
+                    {
+                        std::cout << "  round " << round << ": still open after a malformed frame\n";
+                    }
+                    CHECK(was_closed);
+                    ++closed;
+                }
+                else if (was_closed)
+                {
+                    if (!expected.to_backend)
+                    {
+                        std::cout << "  round " << round << ": closed without a reason\n";
+                    }
+                    CHECK(expected.to_backend);
+                    ++closed_by_server;
+                }
+                else
+                {
+                    if (!stays_open && !all_answered)
+                    {
+                        std::cout << "  round " << round << ": " << replies << " of " << expected.noops
+                                  << " heartbeats answered\n";
+                    }
+                    CHECK(stays_open || all_answered);
+                    ++(stays_open ? waiting : answered);
+                }
             }
             CHECK(wait_for_count(host, 1)); // the bystander / 먼저 와 있던 클라이언트
             CHECK(host.gateway().backends_up() == 1);
@@ -579,11 +713,7 @@ void test_fuzz_frames()
             CHECK(co_await c.join(ROOM) == 2);
             const auto joined = co_await bystander.expect<chat::room_member_noti>();
             CHECK(joined.joined() && joined.name() == "after-fuzz");
-            chat::chat_req req;
-            req.set_text("still here");
-            co_await c.send_msg(req);
-            CHECK((co_await c.expect<chat::chat_res>()).error_code_() == nserror::SUCCESS);
-            CHECK((co_await c.expect<chat::chat_noti>()).text() == "still here");
+            co_await chat_once(c, "still here");
             CHECK((co_await bystander.expect<chat::chat_noti>()).text() == "still here");
             done = true;
         },
@@ -591,8 +721,9 @@ void test_fuzz_frames()
 
     io.run_for(100s);
     CHECK(done);
-    CHECK(answered > 0 && closed > 0);
-    std::cout << "  " << answered << " connections answered, " << closed << " closed\n";
+    CHECK(answered > 0 && closed > 0 && waiting > 0);
+    std::cout << "  " << answered << " connections answered, " << closed << " closed for a malformed frame, "
+              << closed_by_server << " closed by ChatServer, " << waiting << " left waiting\n";
     google::protobuf::SetLogHandler(old_handler);
 }
 

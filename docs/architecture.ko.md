@@ -303,7 +303,7 @@ ctest --preset windows-msvc -R chat_test --output-on-failure  # one
 | `test_send_queue_overflow` | 읽기를 멈춘 클라이언트는 OS의 소켓 버퍼에 따라 32 KiB 줄 40-90개 뒤에 닫힌다. 같은 방의 보내는 쪽은 남아서 모든 `chat_res`를 받는다 |
 | `test_broadcast_load` | 한 방의 클라이언트 40개가 한꺼번에 25줄씩 보낸다. 모두가 1000줄 전부를, 보낸 사람마다 순서대로 받는다 |
 | `test_close_during_write` | gateway가 답을 보내는 중인 세션을 닫는다. 100번 |
-| `test_fuzz_frames` | 연결 150개가 임의 프레임을 1-12개씩 보낸다(고정 시드). 각각 답을 받거나, 닫히거나, 500 ms 뒤에 포기한다. 먼저 방에 있던 클라이언트는 그 뒤에도 남아 채팅 줄을 받는다 |
+| `test_fuzz_frames` | 연결 150개가 임의 프레임을 1-12개씩 보낸다(고정 시드). 무엇이 따라와야 하는지는 보낸 바이트가 정한다: 잘못된 프레임은 연결을 닫고, 맞는 프레임들은 `ChatServer`가 페이로드를 거부하지 않는 한 모든 하트비트에 답을 받고, 덜 온 프레임은 기다린다. 먼저 방에 있던 클라이언트는 라운드마다 채팅하고, 그 뒤에도 남아 있다 |
 | `test_max_sessions_enforced` | 한도를 넘는 연결은 닫힌다. 한도 안의 연결은 남는다 |
 | `test_backlog_above_os_limit`, `test_max_sessions_above_file_limit` | OS가 감당하지 못하는 한도는 포트를 잡기 전에 거부한다. 그런 한도가 없는 Windows에서는 건너뛴다 |
 | `test_connect_before_start` | `init_instance()`와 `start()` 사이에 연결한 클라이언트를 `start()` 뒤에 처리한다 |
