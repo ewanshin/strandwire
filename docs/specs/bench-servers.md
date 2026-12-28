@@ -2,7 +2,8 @@
 
 English | [한국어](bench-servers.ko.md)
 
-Chat servers in other implementations, measured with the same `DummyClient` and load as `NetworkServer`.
+Chat servers in other implementations, measured with the same `DummyClient` and load as `NetworkServer`,
+the single server of the tag `v1.1.0`.
 Each is written the way that language usually writes a chat server, not tuned to win.
 Results are in `docs/benchmark.md`.
 
@@ -55,7 +56,7 @@ Toolchains: Go, Rust (`cargo`) and Node.js on PATH. Go and Rust fetch their pack
 
 ## Measuring
 
-`tools/bench.sh --server <command>` runs a comparison server instead of `NetworkServer`:
+`tools/bench.sh --server <command>` runs a comparison server:
 
 ```
 tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server build/linux-release/bench/go_chat
@@ -63,6 +64,6 @@ tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --room
 ```
 
 - Same machine, same client, same loads as the `NetworkServer` tables.
-- `NetworkServer` gets the same load with one room of everyone:
-  `--rooms 1 --chats-per-room 0 --max-members 1000`.
+- To repeat the `NetworkServer` side, check out the tag `v1.1.0` and use its `tools/bench.sh`, which gives the same load
+  with one room of everyone: `--rooms 1 --chats-per-room 0 --max-members 1000`.
 - Compare at the same thread count. Node runs one thread only.

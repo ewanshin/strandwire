@@ -28,7 +28,7 @@ ctest --preset windows-msvc
 - 출력: `build/<preset>/bin/`.
 - 이 프리셋들은 Debug로 빌드한다. 각각 이름 뒤에 `-release`를 붙인 Release 짝이 있다: `windows-msvc-release`,
   `linux-release`, `macos-release`. 성능은 이것으로 잰다.
-- 테스트 하나만: `ctest --preset windows-msvc -R smoke_test --output-on-failure`.
+- 테스트 하나만: `ctest --preset windows-msvc -R chat_test --output-on-failure`.
 - 첫 빌드는 protobuf, protoc, libzmq를 소스에서 컴파일한다. 몇 분이 더 걸린다.
 - CMake 빌드는 wirecore의 `EchoServer`와 `GatewayServer`도 빌드한다.
 - CMake 4에서 나오는 protobuf의 `cmake_minimum_required` deprecation 경고는 무해하다.
@@ -47,7 +47,8 @@ cmd /c "call ""C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliar
 ### Linux (WSL2에서 검증)
 
 WSL2 Ubuntu 22.04 (g++ 11.4, CMake 3.22, Ninja 1.10). `linux` 프리셋은 빌드되고 CTest 테스트가 모두 통과한다.
-경고는 protobuf 소스의 두 개뿐이다.
+경고는 모두 protobuf에서 난다: `linux`에서는 그 소스의 두 개, `linux-release`에서는 그것을 컴파일할 때 GCC 11이 잘못
+내는 두 개(`-Wstringop-overflow`, `-Wstringop-overread`). strandwire의 파일은 경고를 내지 않는다.
 
 ```
 rsync -a --delete --exclude .git --exclude .vs --exclude build \
@@ -66,8 +67,7 @@ cd ~/strandwire && cmake --preset linux && cmake --build --preset linux && ctest
 ### macOS (SSH로 검증)
 
 LAN의 Mac에 있는 클론(`<user>@<mac-host>`, 키 인증). `macos` 프리셋으로 빌드하고 CTest 테스트를 거기서 돌린다.
-2a 단계 코드는 Windows, Linux(WSL2), macOS에서 검증했다. 새로 받은 클론이 빌드되고 CTest 테스트가 모두 통과한다.
-macOS에서는 SSH 셸의 `ulimit -n` 256에서 통과한다.
+macOS에서는 SSH 셸의 `ulimit -n` 256에서 CTest 테스트가 모두 통과한다.
 
 ```
 tr -d '\r' < script.sh | ssh -o BatchMode=yes <user>@<mac-host> 'bash -s'
@@ -87,22 +87,21 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 - 비대화형 SSH 셸에는 Homebrew가 PATH에 없다. 스크립트에서 `/opt/homebrew/bin`을 앞에 붙인다.
 - 스크립트는 표준 입력으로 파일째 보낸다. Windows에서 만든 파일은 CR을 제거한다.
 - Mac의 방화벽이 꺼져 있어서 listen하는 서버가 권한 대화상자를 띄우지 않는다.
-  켜져 있다면 서버나 `smoke_test`를 돌리기 전에 사용자에게 알린다.
+  켜져 있다면 서버나 테스트를 돌리기 전에 사용자에게 알린다.
 - 교차 접속: Windows에서 `DummyClient --ip <mac-host>`.
 
 ### Visual Studio 솔루션 (Windows, 손으로 관리)
 
 일상적인 Windows 개발은 루트의 `strandwire.sln`으로 한다. CMake가 생성하지 않고 손으로 관리한다.
 
-- strandwire 프로젝트 16개: `LogLib`, `ProtoLib`, `ServerLib`, `ChatLib`, `ChatServer`, `NetworkServer`, `NetworkClient`,
-  `DummyClient`, `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `load_test`,
-  `contract_single_test`, `contract_gateway_test`.
+- strandwire 프로젝트 10개: `ProtoLib`, `ChatLib`, `ChatServer`, `NetworkClient`, `DummyClient`, `wire_test`,
+  `dummy_client_test`, `chat_test`, `load_test`, `contract_gateway_test`.
 - wirecore 프로젝트 9개: `wirecore_logging`, `wirecore_link`, `wirecore_proto`, `wirecore_backend`,
   `wirecore_echo`, `EchoServer`, `wirecore_gateway`, `wirecore_app`, `GatewayServer`.
 - 솔루션 폴더는 프로젝트를 역할로 묶는다. 새 프로젝트는 역할에 맞는 곳에 넣는다:
   - `wirecore`: wirecore의 라이브러리 6개. `wirecore_echo`는 뺀다.
   - `bench`: `EchoServer`와 `wirecore_echo`. gateway를 재는 뒷단이다.
-  - `tests`: 테스트 프로젝트 8개.
+  - `tests`: 테스트 프로젝트 5개.
   - 폴더 없음: `GatewayServer`와 strandwire의 나머지 프로젝트.
 - 구성 `Debug|x64` / `Release|x64`, 툴셋 v143.
 - vcxproj 파일은 각 소스 폴더에 있다. 출력: `build\vs\<Configuration>\bin\`.
@@ -114,7 +113,7 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
 powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_protobuf.ps1
 powershell -ExecutionPolicy Bypass -File third_party\wirecore\tools\build_zmq.ps1
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" strandwire.sln /m /p:Configuration=Debug /p:Platform=x64
-.\build\vs\Debug\bin\smoke_test.exe
+.\build\vs\Debug\bin\chat_test.exe
 ```
 
 - 두 스크립트는 PATH의 `cmake`를 쓴다. `cmake`가 PATH에 없으면 "Developer PowerShell for VS 2022"에서 실행한다.
@@ -148,16 +147,17 @@ protobuf와 libzmq:
 
 참조:
 
-- spdlog는 header-only라서 사전 빌드 단계가 없다. `LogLib\logger.cpp`만 include한다.
-- 로그를 쓰는 실행 파일은 `LogLib`를 직접 참조한다. `ProtoLib`를 쓰는 실행 파일은 그것을 직접 참조한다.
-- `ServerLib`의 `ProtoLib` 참조는 빌드 순서 때문이다(`LinkLibraryDependencies=false`). 라이브러리는 합쳐지지 않는다.
+- spdlog는 header-only라서 사전 빌드 단계가 없다.
+- 로그를 쓰는 실행 파일은 `wirecore_logging`을 직접 참조한다. `ProtoLib`를 쓰는 실행 파일은 그것을 직접 참조한다.
+- 정적 라이브러리가 다른 정적 라이브러리를 참조하는 것은 빌드 순서 때문이다(`LinkLibraryDependencies=false`).
+  라이브러리는 합쳐지지 않는다.
 
 소스 파일을 추가하거나 지우면 세 곳(`CMakeLists.txt`, `.vcxproj`, `.vcxproj.filters`)을 건드린다. 어긋나면 CTest
 `check_vs_sync`가 실패한다. 절차는 아래 "변경 절차"에 있다.
 
 ### GitHub Actions
 
-`.github/workflows/ci.yml`이 세 CMake 프리셋을 빌드하고 CTest 테스트 여덟을 돌린다.
+`.github/workflows/ci.yml`이 세 CMake 프리셋을 빌드하고 CTest 테스트 여섯을 돌린다.
 
 | 잡 | 러너 | 컴파일러 | CMake |
 |---|---|---|---|
@@ -167,7 +167,6 @@ protobuf와 libzmq:
 
 - 트리거: 공개 저장소 `master`로의 push와 pull request, 그리고 수동 실행(`workflow_dispatch`).
 - `*.md`, `docs/*.svg`, `LICENSE`, `NOTICE`만 바뀐 push나 pull request는 실행하지 않는다(`paths-ignore`).
-- 사설 저장소에 `work`를 push해도 돌지 않는다.
 - Windows: vswhere가 Visual Studio를 찾고 `vcvars64.bat`이 Ninja 프리셋에 필요한 개발자 환경을 잡는다.
 - Linux와 macOS는 컴파일 결과를 ccache로 실행 사이에 보관한다. 빌드 시간의 대부분은 protobuf다.
 - VS 솔루션은 아직 CI에서 빌드하지 않는다.
@@ -177,25 +176,39 @@ protobuf와 libzmq:
 
 ## 실행
 
+두 서버를 저장소 루트에서, 각각 자기 터미널에서 돌린다. 예제 파일은 서로 맞는다: `ChatServer`는 19200번에서 gateway를,
+`GatewayServer`는 10000번에서 클라이언트를 받는다.
+
 ```
-.\build\windows-msvc\bin\NetworkServer.exe [--ip 0.0.0.0] [--sid 0.0.11.1] [--config lobby_config.json]
+.\build\windows-msvc\bin\ChatServer.exe --ip 127.0.0.1 --sid 0.0.11.1 --config ChatServer\chat_config.example.json
+.\build\windows-msvc\bin\GatewayServer.exe --ip 127.0.0.1 --sid 0.0.2.1 --config ChatServer\gateway_config.example.json
 .\build\windows-msvc\bin\NetworkClient.exe 127.0.0.1 10000 <name>     # a line = one chat message, quit = exit
 .\build\windows-msvc\bin\DummyClient.exe --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 ```
 
-- 서버의 포트, 스레드, 타임아웃, 로그 설정은 `--config` 파일에서 온다
-  (`docs/architecture.ko.md`, "NetworkServer").
-  파일이 없으면 10000번 포트에서 CPU 코어당 워커 하나로 listen한다.
+Linux와 macOS에서:
+
+```
+./build/linux/bin/ChatServer --ip 127.0.0.1 --sid 0.0.11.1 --config ChatServer/chat_config.example.json
+./build/linux/bin/GatewayServer --ip 127.0.0.1 --sid 0.0.2.1 --config ChatServer/gateway_config.example.json
+```
+
+- 순서는 상관없다. gateway가 `ChatServer`에 닿을 때까지 계속 시도한다. 그 전까지 클라이언트는 FAILED를 받는다
+  (`docs/startup.ko.md`).
+- Ctrl+C가 서버를 깨끗하게 멈춘다.
+- 두 파일의 키: `docs/architecture.ko.md`, "ChatServer"와 wirecore의 `docs/architecture.ko.md`, "GatewayServer".
+- gateway 예제는 `backlog`를 128, `max_sessions`를 150으로 둔다. 그래서 macOS의 기본 한도에서 시작한다. 세션을 더
+  받으려면 `max_sessions`를 올린다. `ulimit -n` 빼기 64를 넘으면 gateway가 시작을 거부한다.
+- `--ip`의 기본값은 클라이언트에게 모든 인터페이스다. 두 서버 사이의 link에는 암호화도 인증도 없다. `ChatServer`는
+  사설 주소에 둔다.
 - 두 클라이언트의 옵션:
   - `--log-level trace|debug|info|warn|error|fatal|off` (기본 info).
   - `--log-dir <folder>` (기본 없음 = 콘솔만).
-- 서버는 콘솔에서 ESC나 Ctrl+C로 깨끗하게 멈춘다.
 - DummyClient의 세션별 `LOGIN OK`는 debug 레벨이라 기본으로는 숨겨진다.
 - DummyClient는 `--duration` 초 뒤에 끝난다. 모든 세션이 로그인했으면 종료 코드 0.
   `--interval-ms`(기본 1000)는 세션별 채팅 주기다.
-- `tools/bench.sh`는 스레드 수 × 세션 수 × 클라이언트 프로세스 수 조합마다 측정한다(`docs/benchmark.ko.md`).
-- `tools/bench_gateway.sh`는 `EchoServer`나 `ChatServer`를 둔 `GatewayServer`를 측정한다(Linux 전용).
-- gateway 뒤에서 `ChatServer`를 돌리는 방법: `docs/architecture.ko.md`, "두 프로세스: gateway + ChatServer".
+- `tools/bench_gateway.sh`는 `ChatServer`나 `EchoServer`를 둔 `GatewayServer`를 측정한다. Linux 전용이다
+  (`docs/benchmark.ko.md`). `tools/bench.sh`는 `bench/`의 비교 서버를 측정한다.
 - NetworkClient에 stdin을 파이프로 넣으려면 git bash를 쓴다:
   `(sleep 1; echo hello; sleep 1; echo quit) | ./NetworkClient.exe 127.0.0.1 10000 alice`.
   PowerShell 5.1의 스크립트 블록 파이프는 네이티브 프로세스의 stdin에 제때 닿지 않아 멈춘다.
@@ -213,13 +226,13 @@ protobuf와 libzmq:
 - 개별 vcxproj에 컴파일러 옵션을 두지 않는다. `strandwire.props` / `strandwire.config.props`를 고치고 값을 루트
   `CMakeLists.txt`와 같게 유지한다. 유일한 예외는 생성 코드의 경고를 끄는 `ProtoLib.vcxproj`다.
 
-**`.proto` 추가.** `ProtoLib/CMakeLists.txt`의 `NETSYS_PROTO_FILES`, `ProtoLib.vcxproj`의
+**`.proto` 추가.** `ProtoLib/CMakeLists.txt`의 `STRANDWIRE_PROTO_FILES`, `ProtoLib.vcxproj`의
 `CustomBuild`/`ClCompile`, `.filters`에 추가한다. 패키지와 메시지 이름이 msgid를 결정한다: **이름을 바꾸면
 와이어 계약이 바뀐다.** 규약(`docs/protocol.ko.md` 8절): proto2, 소문자 snake_case, 접미사 `_req`/`_res`/`_noti`,
 응답의 첫 필드는 `required int32 error_code_ = 1`, 에러 코드는 도메인별 100 단위 범위.
 
-**변경 검증.** Windows에서 CMake와 VS 솔루션으로, Linux(WSL2)에서 빌드하고 CTest 테스트 여덟을 돌린다. Mac이
+**변경 검증.** Windows에서 CMake와 VS 솔루션으로, Linux(WSL2)에서 빌드하고 CTest 테스트 여섯을 돌린다. Mac이
 켜져 있으면 macOS 검사도 돌린다. Mac의 저장소는 GitHub 클론이므로 먼저 push한다.
 공개한 뒤에는 공개 `master`의 GitHub Actions 실행 결과를 확인한다.
 
-메시지 추가, 와이어 변경, 시작 단계 변경: `docs/architecture.ko.md`의 "변경 절차".
+메시지 추가, 와이어 변경, 설정 키 추가: `docs/architecture.ko.md`의 "변경 절차".

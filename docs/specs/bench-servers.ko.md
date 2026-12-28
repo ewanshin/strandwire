@@ -2,7 +2,7 @@
 
 [English](bench-servers.md) | 한국어
 
-다른 구현으로 만든 채팅 서버. `NetworkServer`와 같은 `DummyClient`, 같은 부하로 잰다.
+다른 구현으로 만든 채팅 서버. 태그 `v1.1.0`의 단일 서버인 `NetworkServer`와 같은 `DummyClient`, 같은 부하로 잰다.
 각 서버는 그 언어가 채팅 서버를 흔히 쓰는 방식으로 쓰며, 이기려고 다듬지 않는다.
 결과는 `docs/benchmark.ko.md`에 있다.
 
@@ -54,7 +54,7 @@ protobuf 라이브러리, 생성된 `chat.pb`를 쓴다.
 
 ## 측정
 
-`tools/bench.sh --server <명령>`은 `NetworkServer` 대신 비교 서버를 띄운다:
+`tools/bench.sh --server <명령>`은 비교 서버를 띄운다:
 
 ```
 tools/bench.sh --sessions 1000 --clients 8 --interval-ms 1000 --rooms 0 --server build/linux-release/bench/go_chat
@@ -62,6 +62,6 @@ tools/bench.sh --threads 1 --sessions 1000 --clients 8 --interval-ms 1000 --room
 ```
 
 - 같은 기계, 같은 클라이언트, `NetworkServer` 표와 같은 부하.
-- `NetworkServer`는 모두가 든 방 하나로 같은 부하를 받는다:
-  `--rooms 1 --chats-per-room 0 --max-members 1000`.
+- `NetworkServer` 쪽을 다시 재려면 태그 `v1.1.0`을 받아 그 `tools/bench.sh`를 쓴다. 모두가 든 방 하나로 같은 부하를
+  준다: `--rooms 1 --chats-per-room 0 --max-members 1000`.
 - 같은 스레드 수끼리 비교한다. Node는 스레드 하나로만 돈다.

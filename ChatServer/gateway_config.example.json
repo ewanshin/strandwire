@@ -1,0 +1,26 @@
+{
+  "log": {
+    "level": "info",
+    "dir": "",
+    "console": true
+  },
+  "link": {
+    "ping_interval_ms": 1000,
+    "dead_after_ms": 5000,
+    "sndhwm": 10000,
+    "io_threads": 1
+  },
+  "listen": {
+    "port": 10000,
+    "threads": 4,
+    "backlog": 128,
+    "max_sessions": 150
+  },
+  "session_timeout_ms": 5000,
+  "backends": [
+    {
+      "sid": "0.0.11.1",
+      "endpoint": "tcp://127.0.0.1:19200"
+    }
+  ]
+}

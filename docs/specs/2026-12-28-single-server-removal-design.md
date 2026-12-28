@@ -42,13 +42,11 @@ The user chose A. Steps 4-7 are pushed together, so documents that lag behind th
 
 ## 4. Order of work
 
-1. Port the tests (section 5). Check on the three platforms.
-2. Push and see CI green (after approval).
-3. Tag that commit `v1.1.0` and push only the tag (after approval). It is the last version with the single server.
-4. Delete the single server (section 6). Check with both build systems and on the three platforms.
-5. Measure (section 7).
-6. Rewrite the documents (section 8).
-7. Push and see CI green (after approval).
+1. Port the tests (section 5). The last commit with them and the single server becomes `v1.1.0`.
+2. Delete the single server (section 6). Check with both build systems and on the three platforms.
+3. Measure (section 7).
+4. Rewrite the documents (section 8).
+5. Push once and see CI green, then tag `v1.1.0` (after approval). Nothing is pushed before the clean-up is done.
 
 ## 5. Ported tests
 
