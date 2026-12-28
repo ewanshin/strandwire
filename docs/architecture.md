@@ -37,6 +37,7 @@ client -- TCP, LPN --> GatewayServer -- ZeroMQ link --> ChatServer
 | `v0.3.0` | 2026-09-22 | The duplicate length field removed, `type_` flattened to one operation per value (wire change) |
 | `v1.0.0` | 2026-12-22 | One server process, `NetworkServer`, with phased start-up and an environment file |
 | `v1.1.0` | 2026-12-28 | Chat rooms. `ChatServer` behind `GatewayServer` next to `NetworkServer`. The last version with `NetworkServer` |
+| `v2.0.0` | 2026-12-28 | `GatewayServer` + `ChatServer` only, `NetworkServer` removed (the server executables and configuration files change) |
 
 The client wire did not change when `NetworkServer` was removed. The design of that server is in `docs/architecture.md`
 of the tag `v1.1.0`.

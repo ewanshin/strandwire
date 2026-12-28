@@ -36,6 +36,7 @@ client -- TCP, LPN --> GatewayServer -- ZeroMQ link --> ChatServer
 | `v0.3.0` | 2026-09-22 | 중복 길이 필드 제거, `type_`를 값 하나당 연산 하나로 평탄화(와이어 변경) |
 | `v1.0.0` | 2026-12-22 | 서버 프로세스 하나(`NetworkServer`). 단계로 나눈 시작과 환경 파일 |
 | `v1.1.0` | 2026-12-28 | 채팅방. `NetworkServer` 옆에 `GatewayServer` 뒤의 `ChatServer`. `NetworkServer`가 있는 마지막 버전 |
+| `v2.0.0` | 2026-12-28 | `GatewayServer` + `ChatServer`만 남고 `NetworkServer` 삭제(서버 실행 파일과 설정 파일이 바뀐다) |
 
 `NetworkServer`를 지울 때 클라이언트 와이어는 바뀌지 않았다. 그 서버의 설계는 태그 `v1.1.0`의
 `docs/architecture.ko.md`에 있다.
