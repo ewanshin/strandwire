@@ -1,0 +1,6 @@
+README를 gateway와 ChatServer 쌍에 맞게 다시 쓴다
+
+- 두 프로세스로 시작하고, 어느 부분이 wirecore에 있는지 적는다.
+- 성능에는 GatewayServer + ChatServer의 새 측정을 싣는다. 차트는 v1.1.0의 단일 서버도 함께 보인다.
+- 실행 명령은 두 예제 설정으로 두 서버를 띄운다.
+- 의존성 표에 wirecore와 libzmq를 넣는다.
