@@ -45,6 +45,8 @@ struct chat_host_options
 {
     std::size_t threads = 4; // backend shards / 뒷단 샤드 수
     std::chrono::milliseconds linger{300};
+    unsigned gateway_threads = 2;                                 // gateway shards / gateway 샤드 수
+    unsigned max_sessions = wirecore::testing::TEST_MAX_SESSIONS; // the gateway's / gateway의 값
     chat_options chat;
     // backend and gateway log at debug level on the console; off otherwise
     // 뒷단과 gateway가 콘솔에 debug 수준으로 로그한다. 아니면 끈다
@@ -103,9 +105,9 @@ public:
         wirecore::gateway_options g;
         g.ip = "127.0.0.1";
         g.port = 0;
-        g.threads = 2;
+        g.threads = o.gateway_threads;
         g.backlog = wirecore::testing::TEST_BACKLOG;
-        g.max_sessions = wirecore::testing::TEST_MAX_SESSIONS;
+        g.max_sessions = o.max_sessions;
         g.sid = wirecore::lpn::sid::parse(GATEWAY_SID).value();
         // no client heartbeats in these tests
         // 이 테스트들에는 클라이언트 하트비트가 없다
@@ -141,6 +143,13 @@ public:
     std::uint16_t port() const
     {
         return gateway_->port();
+    }
+
+    // Any thread: session_count(), backends_up().
+    // 어느 스레드에서든: session_count(), backends_up().
+    wirecore::gateway_server& gateway()
+    {
+        return *gateway_;
     }
 
     // Any thread: shard_count(), shard(i).session_count().

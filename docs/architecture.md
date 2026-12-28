@@ -110,6 +110,7 @@ One folder = one CMake target = one vcxproj, all with the same name. The excepti
 | `app_test` | test | `tests/` | ServerLib | Config loading and start-up phases |
 | `dummy_client_test` | test | `tests/` | wirecore (common, lpn, testing) | DummyClient options, echo payload, rooms |
 | `chat_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | `ChatLib` behind a gateway, in one process |
+| `load_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | The same pair under load and abuse: a client that does not read, 40 chatting at once, a close during a write, random frames, the limits |
 | `contract_single_test` | test | `tests/` | ServerLib, wirecore (lpn, testing) | LOBBY contract on the single server |
 | `contract_gateway_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | LOBBY contract on gateway + `ChatServer` |
 
@@ -695,10 +696,10 @@ Every object that has a lifecycle uses these names, always in pairs:
 
 ## Tests
 
-Eight are registered with CTest.
+Nine are registered with CTest.
 
-- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `contract_single_test`,
-  `contract_gateway_test` - executables; see "Projects".
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `load_test`,
+  `contract_single_test`, `contract_gateway_test` - executables; see "Projects".
 - `check_vs_sync` - a CMake script (`tests/check_vs_sync.cmake`) that checks the vcxproj and CMake source lists
   match. Not visible in the VS solution.
 

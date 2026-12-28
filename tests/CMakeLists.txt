@@ -26,6 +26,13 @@ target_link_libraries(chat_test PRIVATE ChatLib wirecore::gateway wirecore::test
 add_test(NAME chat_test COMMAND chat_test)
 set_tests_properties(chat_test PROPERTIES TIMEOUT 120)
 
+# The same pair under load and abuse. Apart from chat_test, so the slow tests can run on their own.
+# 같은 쌍에 부하와 잘못된 사용을 준다. chat_test와 나눠서 오래 걸리는 테스트를 따로 돌릴 수 있다.
+add_executable(load_test load_test.cpp)
+target_link_libraries(load_test PRIVATE ChatLib wirecore::gateway wirecore::testing)
+add_test(NAME load_test COMMAND load_test)
+set_tests_properties(load_test PROPERTIES TIMEOUT 120)
+
 # One LOBBY contract run against the single server and against gateway + ChatServer. Each host is its own executable:
 # ServerLib and wirecore's logging cannot share a translation unit.
 #
@@ -57,6 +64,7 @@ foreach(_pair IN ITEMS
     "app_test=tests/app_test.vcxproj"
     "dummy_client_test=tests/dummy_client_test.vcxproj"
     "chat_test=tests/chat_test.vcxproj"
+    "load_test=tests/load_test.vcxproj"
     "contract_single_test=tests/contract_single_test.vcxproj"
     "contract_gateway_test=tests/contract_gateway_test.vcxproj")
   string(REPLACE "=" ";" _parts "${_pair}")

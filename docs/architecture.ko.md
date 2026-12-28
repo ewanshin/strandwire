@@ -104,6 +104,7 @@ strandwire의 프로젝트(빌드 타깃)는 15개다. 그 밖의 폴더와 파�
 | `app_test` | 테스트 | `tests/` | ServerLib | 설정 로딩과 시작 단계 |
 | `dummy_client_test` | 테스트 | `tests/` | wirecore (common, lpn, testing) | DummyClient 옵션, echo 페이로드, 방 |
 | `chat_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | gateway 뒤의 `ChatLib`, 한 프로세스 |
+| `load_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | 같은 쌍에 부하와 잘못된 사용: 읽지 않는 클라이언트, 40개의 동시 채팅, 쓰는 중에 닫기, 임의 프레임, 한도 |
 | `contract_single_test` | 테스트 | `tests/` | ServerLib, wirecore (lpn, testing) | 단일 서버의 LOBBY 계약 |
 | `contract_gateway_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | gateway + `ChatServer`의 LOBBY 계약 |
 
@@ -672,10 +673,10 @@ map, 돌고 있던 코루틴, 진행 중인 쓰기가 참조를 놓으면 객체
 
 ## 테스트
 
-CTest에 여덟이 등록되어 있다.
+CTest에 아홉이 등록되어 있다.
 
-- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `contract_single_test`,
-  `contract_gateway_test` - 실행 파일. "프로젝트" 참고.
+- `wire_test`, `smoke_test`, `app_test`, `dummy_client_test`, `chat_test`, `load_test`,
+  `contract_single_test`, `contract_gateway_test` - 실행 파일. "프로젝트" 참고.
 - `check_vs_sync` - vcxproj와 CMake의 소스 목록이 같은지 확인하는 CMake 스크립트(`tests/check_vs_sync.cmake`).
   VS 솔루션에는 보이지 않는다.
 
