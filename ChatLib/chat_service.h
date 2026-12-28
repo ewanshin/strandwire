@@ -2,11 +2,11 @@
 
 // The LOBBY service of ChatServer: the handlers and rooms of docs/protocol.md section 8 on wirecore's backend. One
 // chat_service per shard; each runs only on its shard's thread. A session is one LOBBY tunnel (gateway, tunnel, ctx).
-// Rooms are owned by shard room_id % shards, as in the single server, and every record to a session is sent by that
-// session's shard, which gives the ordering rules of the protocol.
+// Rooms are owned by shard room_id % shards, and every record to a session is sent by that session's shard, which gives
+// the ordering rules of the protocol.
 //
 // ChatServer의 LOBBY 서비스: docs/protocol.md 8절의 핸들러와 방을 wirecore 뒷단 위에 둔다. 샤드마다 chat_service
-// 하나이고, 각각 자기 샤드 스레드에서만 돈다. 세션은 LOBBY 터널 하나다(gateway, 터널, ctx). 방은 단일 서버처럼
+// 하나이고, 각각 자기 샤드 스레드에서만 돈다. 세션은 LOBBY 터널 하나다(gateway, 터널, ctx). 방은
 // room_id % 샤드 수의 샤드가 맡는다. 세션으로 가는 모든 레코드는 그 세션의 샤드가 보낸다. 그것이 프로토콜의 순서
 // 규칙을 준다.
 

@@ -1,18 +1,10 @@
 #pragma once
 
-// The LOBBY contract of docs/protocol.md section 8, checked from a client on an open LOBBY tunnel. The same
-// scenarios run against the single server (single_host.cpp) and against gateway + ChatServer (gateway_host.cpp).
-// Where the gateway differs at the tunnel level, nothing is checked.
+// The LOBBY contract of docs/protocol.md section 8, checked from a client on an open LOBBY tunnel. gateway_host.cpp
+// starts gateway + ChatServer and runs them. This header includes no server, so the scenarios see only the wire.
 //
-// This header includes neither server: ServerLib and wirecore's logging both define server_log, so no translation
-// unit may see both.
-//
-// docs/protocol.md 8절의 LOBBY 계약을 열린 LOBBY 터널의 클라이언트에서 확인한다. 같은 시나리오를 단일
-// 서버(single_host.cpp)와 gateway + ChatServer(gateway_host.cpp)에 돌린다. gateway가 터널 수준에서 다른 곳은
-// 확인하지 않는다.
-//
-// 이 헤더는 어느 서버도 include하지 않는다. ServerLib과 wirecore의 logging이 둘 다 server_log를 정의하므로, 어떤
-// 번역 단위도 둘을 함께 보면 안 된다.
+// docs/protocol.md 8절의 LOBBY 계약을 열린 LOBBY 터널의 클라이언트에서 확인한다. gateway_host.cpp가
+// gateway + ChatServer를 띄우고 돌린다. 이 헤더는 서버를 include하지 않는다. 그래서 시나리오는 와이어만 본다.
 
 #include <chrono>
 #include <cstddef>

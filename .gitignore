@@ -245,6 +245,3 @@ ModelManifest.xml
 # 예전 로컬 third-party 빌드. wirecore는 자기 것을 third_party/wirecore/third_party/ 아래에 둔다.
 third_party/_install/
 third_party/_build/
-
-# Local server configuration (copy NetworkServer/lobby_config.example.json)
-NetworkServer/lobby_config.json

@@ -40,8 +40,8 @@ constexpr std::uint8_t tunnel_lobby = 11;
 // 0.0.11.1
 constexpr std::uint64_t server_sid = 0x0000'0000'000B'0001;
 constexpr std::uint32_t max_frame = 1u << 20;
-// the same limit as NetworkServer; here it counts the frame being written too
-// NetworkServer와 같은 한도. 여기서는 쓰고 있는 프레임도 센다
+// the limit NetworkServer (see tag v1.1.0) had when they were compared; here it counts the frame being written too
+// 비교할 때 NetworkServer(v1.1.0 태그 참고)가 쓰던 한도. 여기서는 쓰고 있는 프레임도 센다
 constexpr std::size_t max_send_queue = 256;
 
 constexpr std::uint32_t fnv1a(std::string_view s)

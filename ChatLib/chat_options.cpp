@@ -9,8 +9,8 @@ namespace
 {
 
 constexpr std::uint32_t DEFAULT_LINGER_MS = 30000;
-// join_room_res and room_list_res carry it as int32; the single server has the same limit
-// join_room_res와 room_list_res가 int32로 싣는다. 단일 서버도 같은 한도를 둔다
+// join_room_res and room_list_res carry it as int32
+// join_room_res와 room_list_res가 int32로 싣는다
 constexpr std::uint32_t MAX_ROOM_MEMBERS = 65535;
 
 } // namespace

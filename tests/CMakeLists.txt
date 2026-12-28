@@ -1,16 +1,6 @@
 add_executable(wire_test wire_test.cpp)
-target_link_libraries(wire_test PRIVATE netsys_common ProtoLib)
+target_link_libraries(wire_test PRIVATE ProtoLib wirecore::lpn wirecore::testing)
 add_test(NAME wire_test COMMAND wire_test)
-
-add_executable(smoke_test smoke_test.cpp)
-target_link_libraries(smoke_test PRIVATE ServerLib)
-add_test(NAME smoke_test COMMAND smoke_test)
-set_tests_properties(smoke_test PROPERTIES TIMEOUT 60)
-
-add_executable(app_test app_test.cpp)
-target_link_libraries(app_test PRIVATE ServerLib)
-add_test(NAME app_test COMMAND app_test)
-set_tests_properties(app_test PROPERTIES TIMEOUT 60)
 
 # Builds DummyClient's option and payload code straight into the test: it is not a library.
 # DummyClient의 옵션과 페이로드 코드를 테스트에 바로 빌드한다. 라이브러리가 아니다.
@@ -33,16 +23,8 @@ target_link_libraries(load_test PRIVATE ChatLib wirecore::gateway wirecore::test
 add_test(NAME load_test COMMAND load_test)
 set_tests_properties(load_test PROPERTIES TIMEOUT 120)
 
-# One LOBBY contract run against the single server and against gateway + ChatServer. Each host is its own executable:
-# ServerLib and wirecore's logging cannot share a translation unit.
-#
-# LOBBY 계약 하나를 단일 서버와 gateway + ChatServer에 돌린다. host마다 실행 파일이 따로다. ServerLib과 wirecore의
-# logging은 번역 단위 하나를 함께 쓸 수 없다.
-add_executable(contract_single_test contract/lobby_scenarios.cpp contract/single_host.cpp)
-target_link_libraries(contract_single_test PRIVATE ServerLib wirecore::lpn wirecore::testing)
-add_test(NAME contract_single_test COMMAND contract_single_test)
-set_tests_properties(contract_single_test PROPERTIES TIMEOUT 120)
-
+# The LOBBY contract of docs/protocol.md section 8, run against gateway + ChatServer.
+# docs/protocol.md 8절의 LOBBY 계약을 gateway + ChatServer에 돌린다.
 add_executable(contract_gateway_test contract/lobby_scenarios.cpp contract/gateway_host.cpp)
 target_link_libraries(contract_gateway_test PRIVATE ChatLib wirecore::gateway wirecore::testing)
 add_test(NAME contract_gateway_test COMMAND contract_gateway_test)
@@ -52,20 +34,14 @@ set_tests_properties(contract_gateway_test PROPERTIES TIMEOUT 120)
 # targets. This test fails when a vcxproj and its CMake target list different sources.
 set(_vs_sync_manifest "")
 foreach(_pair IN ITEMS
-    "LogLib=LogLib/LogLib.vcxproj"
-    "ServerLib=ServerLib/ServerLib.vcxproj"
     "ChatLib=ChatLib/ChatLib.vcxproj"
     "ChatServer=ChatServer/ChatServer.vcxproj"
-    "NetworkServer=NetworkServer/NetworkServer.vcxproj"
     "NetworkClient=NetworkClient/NetworkClient.vcxproj"
     "DummyClient=DummyClient/DummyClient.vcxproj"
     "wire_test=tests/wire_test.vcxproj"
-    "smoke_test=tests/smoke_test.vcxproj"
-    "app_test=tests/app_test.vcxproj"
     "dummy_client_test=tests/dummy_client_test.vcxproj"
     "chat_test=tests/chat_test.vcxproj"
     "load_test=tests/load_test.vcxproj"
-    "contract_single_test=tests/contract_single_test.vcxproj"
     "contract_gateway_test=tests/contract_gateway_test.vcxproj")
   string(REPLACE "=" ";" _parts "${_pair}")
   list(GET _parts 0 _tgt)
@@ -78,8 +54,8 @@ foreach(_pair IN ITEMS
 endforeach()
 
 # ProtoLib compiles generated code, so its source lists cannot match. Compare the .proto lists
-# instead: CMake's NETSYS_PROTO_FILES against the vcxproj's <CustomBuild> items.
-get_target_property(_protos ProtoLib NETSYS_PROTO_FILES)
+# instead: CMake's STRANDWIRE_PROTO_FILES against the vcxproj's <CustomBuild> items.
+get_target_property(_protos ProtoLib STRANDWIRE_PROTO_FILES)
 string(APPEND _vs_sync_manifest
   "list(APPEND VS_SYNC_TARGETS ProtoLib)\n"
   "set(VS_SYNC_PROJECT_ProtoLib \"ProtoLib/ProtoLib.vcxproj\")\n"

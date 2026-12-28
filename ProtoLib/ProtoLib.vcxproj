@@ -35,10 +35,10 @@
       <SDLCheck>false</SDLCheck>
     </ClCompile>
     <CustomBuild>
-      <Command>if not exist "$(NetSysGenDir)" mkdir "$(NetSysGenDir)"
-"$(ProtocExe)" --cpp_out="$(NetSysGenDir)." -I "$(ProjectDir)." -I "$(WirecoreRoot)wirecore\proto" "%(FullPath)"</Command>
+      <Command>if not exist "$(StrandwireGenDir)" mkdir "$(StrandwireGenDir)"
+"$(ProtocExe)" --cpp_out="$(StrandwireGenDir)." -I "$(ProjectDir)." -I "$(WirecoreRoot)wirecore\proto" "%(FullPath)"</Command>
       <Message>protoc %(Filename)%(Extension)</Message>
-      <Outputs>$(NetSysGenDir)%(Filename).pb.cc;$(NetSysGenDir)%(Filename).pb.h</Outputs>
+      <Outputs>$(StrandwireGenDir)%(Filename).pb.cc;$(StrandwireGenDir)%(Filename).pb.h</Outputs>
       <AdditionalInputs>$(ProtocExe)</AdditionalInputs>
     </CustomBuild>
   </ItemDefinitionGroup>
@@ -48,13 +48,11 @@
       <AdditionalInputs>$(ProtocExe);$(WirecoreRoot)wirecore\proto\base_config.proto</AdditionalInputs>
     </CustomBuild>
     <CustomBuild Include="error_code.proto" />
-    <CustomBuild Include="lobby_config.proto" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="$(NetSysGenDir)chat.pb.cc" />
-    <ClCompile Include="$(NetSysGenDir)chat_config.pb.cc" />
-    <ClCompile Include="$(NetSysGenDir)error_code.pb.cc" />
-    <ClCompile Include="$(NetSysGenDir)lobby_config.pb.cc" />
+    <ClCompile Include="$(StrandwireGenDir)chat.pb.cc" />
+    <ClCompile Include="$(StrandwireGenDir)chat_config.pb.cc" />
+    <ClCompile Include="$(StrandwireGenDir)error_code.pb.cc" />
   </ItemGroup>
   <ItemGroup>
     <!-- Build order only: chat_config.pb.cc includes base_config.pb.h. Executables that use chat_config reference
@@ -67,7 +65,7 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="NetSysCheckProtobuf" BeforeTargets="PrepareForBuild">
+  <Target Name="StrandwireCheckProtobuf" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(ProtocExe)')"
            Text="protobuf is not installed for $(Configuration). Run: powershell -ExecutionPolicy Bypass -File $(WirecoreToolsHint)build_protobuf.ps1  (expected $(ProtocExe))" />
   </Target>

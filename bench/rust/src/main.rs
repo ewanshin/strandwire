@@ -32,8 +32,8 @@ const TUNNEL_LOBBY: u8 = 11;
 // 0.0.11.1
 const SERVER_SID: u64 = 0x0000_0000_000B_0001;
 const MAX_FRAME: u32 = 1 << 20;
-// the same limit as NetworkServer
-// NetworkServer와 같은 한도
+// the limit NetworkServer (see tag v1.1.0) had when they were compared
+// 비교할 때 NetworkServer(v1.1.0 태그 참고)가 쓰던 한도
 const MAX_SEND_QUEUE: usize = 256;
 
 const fn fnv1a(s: &str) -> u32 {

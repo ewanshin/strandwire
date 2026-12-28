@@ -22,8 +22,8 @@ const TUNNEL_LOBBY = 11;
 // 0.0.11.1
 const SERVER_SID = 0x0000_0000_000b_0001n;
 const MAX_FRAME = 1 << 20;
-// the same limit as NetworkServer; counts frames not yet handed to the kernel
-// NetworkServer와 같은 한도. 아직 커널에 넘기지 않은 프레임을 센다
+// the limit NetworkServer (see tag v1.1.0) had when they were compared; counts frames not yet handed to the kernel
+// 비교할 때 NetworkServer(v1.1.0 태그 참고)가 쓰던 한도. 아직 커널에 넘기지 않은 프레임을 센다
 const MAX_SEND_QUEUE = 256;
 
 function msgid(name) {

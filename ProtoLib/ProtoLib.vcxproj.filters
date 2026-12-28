@@ -18,21 +18,15 @@
     <CustomBuild Include="error_code.proto">
       <Filter>Proto Files</Filter>
     </CustomBuild>
-    <CustomBuild Include="lobby_config.proto">
-      <Filter>Proto Files</Filter>
-    </CustomBuild>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="$(NetSysGenDir)chat.pb.cc">
+    <ClCompile Include="$(StrandwireGenDir)chat.pb.cc">
       <Filter>Generated</Filter>
     </ClCompile>
-    <ClCompile Include="$(NetSysGenDir)chat_config.pb.cc">
+    <ClCompile Include="$(StrandwireGenDir)chat_config.pb.cc">
       <Filter>Generated</Filter>
     </ClCompile>
-    <ClCompile Include="$(NetSysGenDir)error_code.pb.cc">
-      <Filter>Generated</Filter>
-    </ClCompile>
-    <ClCompile Include="$(NetSysGenDir)lobby_config.pb.cc">
+    <ClCompile Include="$(StrandwireGenDir)error_code.pb.cc">
       <Filter>Generated</Filter>
     </ClCompile>
   </ItemGroup>
