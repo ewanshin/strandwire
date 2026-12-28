@@ -1,0 +1,9 @@
+과부하, 닫기 경쟁, 한도를 gateway 쌍에서 시험함
+
+이것들은 smoke_test만, 그것도 단일 서버에서만 확인했다. load_test는 한 프로세스의 gateway + ChatServer에서 확인한다:
+읽지 않는 클라이언트, 클라이언트 40개의 동시 채팅, 쓰는 중에 닫기, 임의 프레임, max_sessions, 그리고 backlog와 열린
+파일 수에 대한 OS 한도.
+
+- 닫기 경쟁은 뒷단이 없는 터널을 쓴다. 그래서 gateway가 직접 답한다. ChatServer의 답은 닫힌 뒤에 도착한다.
+- 퍼징 테스트는 먼저 방에 들어온 클라이언트를 두고, ChatServer로 가는 link가 살아 있는지 확인한다.
+- gateway에서 큐 한도, max_sessions 검사, 두 OS 한도 검사 중 하나를 빼면 해당 테스트가 실패한다.
