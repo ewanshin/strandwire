@@ -99,6 +99,11 @@ cmake --preset macos && cmake --build --preset macos && ctest --preset macos
   `contract_gateway_test`.
 - wirecore 프로젝트 9개: `wirecore_logging`, `wirecore_link`, `wirecore_proto`, `wirecore_backend`,
   `wirecore_echo`, `EchoServer`, `wirecore_gateway`, `wirecore_app`, `GatewayServer`.
+- 솔루션 폴더는 프로젝트를 역할로 묶는다. 새 프로젝트는 역할에 맞는 곳에 넣는다:
+  - `wirecore`: wirecore의 라이브러리 6개. `wirecore_echo`는 뺀다.
+  - `bench`: `EchoServer`와 `wirecore_echo`. gateway를 재는 뒷단이다.
+  - `tests`: 테스트 프로젝트 7개.
+  - 폴더 없음: `GatewayServer`와 strandwire의 나머지 프로젝트.
 - 구성 `Debug|x64` / `Release|x64`, 툴셋 v143.
 - vcxproj 파일은 각 소스 폴더에 있다. 출력: `build\vs\<Configuration>\bin\`.
 

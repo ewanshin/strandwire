@@ -100,6 +100,11 @@ Day-to-day Windows development uses `strandwire.sln` at the root. It is maintain
   `contract_gateway_test`.
 - 9 projects of wirecore: `wirecore_logging`, `wirecore_link`, `wirecore_proto`, `wirecore_backend`,
   `wirecore_echo`, `EchoServer`, `wirecore_gateway`, `wirecore_app`, `GatewayServer`.
+- Solution folders group the projects by role. Put a new project where its role is:
+  - `wirecore`: wirecore's 6 libraries, all but `wirecore_echo`.
+  - `bench`: `EchoServer` and `wirecore_echo`, the backend for measuring the gateway.
+  - `tests`: the 7 test projects.
+  - No folder: `GatewayServer` and strandwire's other projects.
 - Configurations `Debug|x64` / `Release|x64`, toolset v143.
 - The vcxproj files sit in their source folders. Output: `build\vs\<Configuration>\bin\`.
 
