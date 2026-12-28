@@ -166,6 +166,7 @@ Documents
 | `docs/startup.md` | How the two servers start, fail and stop, as sequence diagrams, with real logs |
 | `docs/protocol.md` | Chat messages, replies, error codes, flow, byte examples |
 | `docs/benchmark.md` | Load measurements, how to run them, and what they do and do not show |
+| `docs/send-path.md` | How the broadcast send path's bottlenecks were removed, step by step, as sequence diagrams |
 | `docs/specs/2026-09-17-asio-cmake-migration-design.md` | asio/CMake migration design and the alternatives considered |
 | [wirecore's documents](https://github.com/ewanshin/wirecore/tree/master/docs) | The frame format, the gateway, the link and the backend framework |
 

@@ -164,6 +164,7 @@ DummyClient --ip 127.0.0.1 --port 10000 --session 100 --duration 10
 | `docs/startup.ko.md` | 두 서버의 시작, 실패, 정지를 시퀀스 다이어그램으로. 실제 로그 포함 |
 | `docs/protocol.ko.md` | 채팅 메시지, 답, 오류 코드, 흐름, 바이트 예시 |
 | `docs/benchmark.ko.md` | 부하 측정, 실행 방법, 측정이 보여 주는 것과 보여 주지 못하는 것 |
+| `docs/send-path.ko.md` | 브로드캐스트 송신 경로의 병목을 단계별로 없앤 과정을 시퀀스 다이어그램으로 |
 | `docs/specs/2026-09-17-asio-cmake-migration-design.ko.md` | asio/CMake 이식 설계와 검토한 대안 |
 | [wirecore의 문서](https://github.com/ewanshin/wirecore/tree/master/docs) | 프레임 형식, gateway, link, 뒷단의 틀 |
 
