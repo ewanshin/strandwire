@@ -1,0 +1,9 @@
+문서를 gateway와 ChatServer 쌍에 맞게 다시 쓴다
+
+- architecture, protocol, build, startup이 GatewayServer와 ChatServer를 설명한다. 프레임 형식, gateway, link는 되풀이하지
+  않고 wirecore의 문서를 링크한다.
+- startup은 정상 시작, ChatServer가 없는 시작, 잘못된 설정, 이미 쓰이는 포트, 정지의 실제 로그를 싣는다.
+- benchmark는 새 측정으로 시작한다: 쌍과 v1.1.0의 단일 서버, 한 방의 세션 1000개, 부하 여섯, 3번씩 번갈아. 6M msg/s까지
+  둘의 전달량이 같다. 단일 서버의 결과는 기록으로 남긴다.
+- 이전 차트는 benchmark-1000-sessions-v1.1.0.svg로 이름을 바꾼다.
+- ChatServer/gateway_config.example.json은 새 파일이다. chat_config.example.json과 짝이 맞는 gateway 설정이다.
