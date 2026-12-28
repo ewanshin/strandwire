@@ -44,6 +44,7 @@ What it shows:
 - Up to 8M msg/s both servers kept every session in every run. Their medians of delivered msg/s differ by less than
   0.1 %.
 - The pair uses 0.91 to 1.05 times the CPU of the single server up to 4M, and 1.2 times at 6M and 8M.
+  "Where the pair's extra CPU goes" explains it.
 - The pair's p50 is lower than the single server's at 500k, 2M and 4M. At 1M, 6M and 8M the ranges overlap.
 - No measured run had a p99 above 21 ms.
 - The clients were not the limit: the busiest process was at 48 % CPU.
@@ -79,6 +80,43 @@ tools/bench.sh --rooms 1 --chats-per-room 0 --max-members 1000 --sessions 1000 -
 - Every table below this section was measured with the earlier `DummyClient`. It made two reads per frame and used about
   2 to 4 times the CPU. A client at its limit looks like latency of the server: a p99 of 1.1 s at 4M was that. Do not
   compare the values here with those tables.
+
+### Where the pair's extra CPU goes
+
+The same load, measured per thread. 100 % = one core. Each value is the mean of 3 runs.
+
+| Offered msg/s | Client processes | `v1.1.0`: 4 shard threads | Pair: 4 gateway shard threads | Pair: the 5 other threads | Pair / `v1.1.0` |
+|---|---|---|---|---|---|
+| 4M | 8 | 409 | 363 | 52 | 1.01 |
+| 6M | 20 | 411 | 409 | 88 | 1.21 |
+| 8M | 20 | 411 | 409 | 93 | 1.22 |
+
+- From 6M the shard threads, which write to the clients, are full in both servers. The whole difference is the threads
+  that only the pair has.
+- At 4M those threads already use half a core. The gateway's shard threads use that much less, so the totals match. They
+  make about 13 % fewer write calls, which is a likely reason but was not tested alone.
+
+The 5 other threads at 8M:
+
+| Thread | CPU % | Most user time in |
+|---|---|---|
+| Gateway, link | 26 | `gateway_link::on_batch` (73 %) |
+| `ChatServer`, shard | 22 | `backend_shard::send_multicast` (70 %) |
+| `ChatServer`, ZeroMQ I/O | 16 | spread out |
+| `ChatServer`, link | 16 | spread out |
+| Gateway, ZeroMQ I/O | 14 | spread out |
+
+- The two functions write and split the recipient list. A chat line to 1000 recipients takes about 4,096 bytes on the
+  link, and 4,000 of them are the list.
+- They cost about 26 % of a core, estimated as sample share × user time: about 5 % of the pair's CPU.
+
+Method:
+
+- CPU is user + system time from `/proc/<pid>/task/*/stat` over 6 s, after every client had connected. The table above
+  averages whole runs, so its values are lower.
+- Build: preset `linux-release` with `-g -fno-omit-frame-pointer`, the commits of the table above. Runs of 14 s.
+- Write calls were counted with an `LD_PRELOAD` shim and functions with `perf record -e cpu-clock:u`, in runs of their
+  own, one per server and load.
 
 ## Gateway measurements
 
@@ -354,7 +392,8 @@ multicast groups of N.
 - A network. Servers and clients share one machine over loopback, under WSL2.
 - The limit of the pair. In the heaviest rows of this section the clients are saturated. 1000 sessions in one room
   were measured up to 8M only.
-- Where the pair's extra CPU goes. Nothing was profiled.
+- Where the pair's extra CPU goes in these rows. Only one room of 1000 was profiled ("Where the pair's extra CPU
+  goes"), and only its user code, not the kernel.
 - Which core a thread ran on. The CPU has P- and E-cores.
 - macOS. `bench_gateway.sh` runs on Linux only.
 
