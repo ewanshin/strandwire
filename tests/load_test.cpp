@@ -1,16 +1,18 @@
 // Tests of gateway + ChatServer's backend under load and abuse, in process (tests/chat_host.h) over real TCP sockets:
-// a client that does not read, everyone chatting at once, closing during a write, random frames, and the limits the
-// gateway checks. The functional tests are chat_test and contract_gateway_test.
+// a client that does not read, everyone chatting at once, closing during a write, random frames, and the start-up
+// checks and limits. The functional tests are chat_test and contract_gateway_test.
 // `load_test --verbose` prints the server log at debug level; without it the log is off.
 //
 // gateway + ChatServer의 뒷단을 한 프로세스에 두고(tests/chat_host.h) 실제 TCP 소켓으로 부하와 잘못된 사용을 시험한다:
-// 읽지 않는 클라이언트, 모두가 한꺼번에 하는 채팅, 쓰는 중에 닫기, 임의 프레임, gateway가 검사하는 한도. 기능 테스트는
+// 읽지 않는 클라이언트, 모두가 한꺼번에 하는 채팅, 쓰는 중에 닫기, 임의 프레임, 시작할 때의 검사와 한도. 기능 테스트는
 // chat_test와 contract_gateway_test다.
 // `load_test --verbose`는 서버 로그를 debug 수준으로 찍는다. 없으면 로그는 꺼진다.
 
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -653,6 +655,115 @@ wirecore::gateway_options gateway_alone()
     return g;
 }
 
+// Between init_instance() and start() the port is held: a client can connect and send, but nothing is accepted. start()
+// then accepts the queued connection and handles the bytes that waited in the kernel.
+//
+// init_instance()와 start() 사이에는 포트를 쥐고 있다. 클라이언트는 연결하고 보낼 수 있지만 아무것도 accept하지
+// 않는다. 그다음 start()가 기다리던 연결을 accept하고 커널에서 기다리던 바이트를 처리한다.
+void test_connect_before_start()
+{
+    wirecore::gateway_server gateway(gateway_alone());
+    gateway.init_instance();
+
+    asio::io_context io;
+    async_client c(io);
+    bool done = false;
+    asio::co_spawn(
+        io,
+        [&]() -> asio::awaitable<void>
+        {
+            co_await c.connect(gateway.port());
+            co_await lpn::async_write_frame(c.socket, lpn::make_heartbeat(lpn::heartbeat_command::noop_req));
+            co_await sleep_for(io, 300ms);
+            CHECK(gateway.session_count() == 0);
+
+            gateway.start();
+            const lpn::frame f = co_await c.read();
+            CHECK(f.type == lpn::packet_type::heartbeat);
+            CHECK(f.param == static_cast<std::uint8_t>(lpn::heartbeat_command::noop_res));
+            CHECK(gateway.session_count() == 1);
+            done = true;
+        },
+        asio::detached);
+    io.run_for(ARRIVE);
+    CHECK(done);
+}
+
+// An unknown packet type is ignored and the connection stays: new types are the extension point. PINGREQ gets PINGRES.
+// 모르는 패킷 타입은 무시하고 연결은 남는다. 새 타입이 확장 지점이다. PINGREQ에는 PINGRES로 답한다.
+void test_unknown_type_and_ping()
+{
+    wirecore::gateway_server gateway(gateway_alone());
+    gateway.init_instance();
+    gateway.start();
+
+    asio::io_context io;
+    async_client c(io);
+    bool done = false;
+    asio::co_spawn(
+        io,
+        [&]() -> asio::awaitable<void>
+        {
+            co_await c.connect(gateway.port());
+            lpn::frame unknown;
+            unknown.type = static_cast<lpn::packet_type>(0x7F);
+            co_await lpn::async_write_frame(c.socket, unknown);
+            co_await lpn::async_write_frame(c.socket, lpn::make_heartbeat(lpn::heartbeat_command::ping_req));
+            const lpn::frame f = co_await c.read();
+            CHECK(f.type == lpn::packet_type::heartbeat);
+            CHECK(f.param == static_cast<std::uint8_t>(lpn::heartbeat_command::ping_res));
+            done = true;
+        },
+        asio::detached);
+    io.run_for(ARRIVE);
+    CHECK(done);
+}
+
+// Whether ChatServer's backend passes pre_init_instance() with this log folder; "" writes no file.
+// 이 로그 폴더로 ChatServer의 뒷단이 pre_init_instance()를 통과하는지. ""는 파일을 쓰지 않는다.
+bool pre_inits_with_log_folder(const std::string& folder)
+{
+    wirecore::backend_file file;
+    file.bind_port = 19101; // never bound here / 여기서는 bind하지 않는다
+    file.log.set_dir(folder);
+    file.log.set_console(false);
+    chat_shared shared{chat_options{}};
+    wirecore::backend_app app(
+        "load_test",
+        [file](const std::string&)
+        {
+            return file;
+        },
+        [&shared](std::size_t shard_index, const wirecore::backend_config&)
+        {
+            return std::make_unique<chat_service>(shared, shard_index);
+        });
+    std::vector<std::string> args = {"load_test", "--ip", "127.0.0.1", "--config", "unused"};
+    std::vector<char*> argv;
+    for (std::string& a : args)
+    {
+        argv.push_back(a.data());
+    }
+    const bool ok = app.pre_init_instance(static_cast<int>(argv.size()), argv.data());
+    app.exit_instance();
+    return ok;
+}
+
+// ChatServer does not start without the log file it was asked for. The folder cannot be made below a regular file. The
+// "cannot start the logger" line on stderr is expected.
+//
+// ChatServer는 요청받은 로그 파일 없이 시작하지 않는다. 일반 파일 아래에는 폴더를 만들 수 없다. stderr의 "cannot start
+// the logger" 줄은 정상이다.
+void test_log_folder_that_cannot_be_made()
+{
+    const std::filesystem::path blocker = std::filesystem::temp_directory_path() / "strandwire_load_test_blocker";
+    std::ofstream(blocker) << "not a folder";
+    const std::u8string folder = (blocker / "logs").u8string();
+    CHECK(!pre_inits_with_log_folder(std::string(folder.begin(), folder.end())));
+    CHECK(pre_inits_with_log_folder(""));
+    std::filesystem::remove(blocker);
+}
+
 // init_instance() must throw, name both words, and open no socket.
 // init_instance()는 throw하고, 두 단어를 말하고, 소켓을 열지 않아야 한다.
 void expect_refused(const wirecore::gateway_options& o, const std::string& word, const std::string& other)
@@ -731,6 +842,9 @@ int main(int argc, char* argv[])
 
     run("test_backlog_above_os_limit", &test_backlog_above_os_limit);
     run("test_max_sessions_above_file_limit", &test_max_sessions_above_file_limit);
+    run("test_log_folder_that_cannot_be_made", &test_log_folder_that_cannot_be_made);
+    run("test_connect_before_start", &test_connect_before_start);
+    run("test_unknown_type_and_ping", &test_unknown_type_and_ping);
     run("test_max_sessions_enforced", &test_max_sessions_enforced);
     run("test_close_during_write", &test_close_during_write);
     run("test_send_queue_overflow", &test_send_queue_overflow);
