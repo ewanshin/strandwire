@@ -91,7 +91,7 @@ with `tests/chat_host.h`.
 On WSL2 `linux-release`, for the README's new table.
 
 - Load: 1000 sessions, all in one room. Offered 500k, 1M, 2M, 4M, 6M and 8M msg/s.
-- The new pair: 4 gateway threads, 1 `ChatServer` thread. The table says that this is 5 server threads.
+- The new pair: 4 gateway threads, 1 `ChatServer` thread. The text says that this is 5 shard threads.
 - The single server: the build of `v1.1.0`, 4 threads. Run alternately on the same machine on the same day.
 - Client processes: 8 up to 4M, 20 above it, the same for both servers. `bench_gateway.sh` needs a room size that is a
   multiple of the client count, so 16 is not possible.

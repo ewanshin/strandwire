@@ -98,8 +98,8 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
   are in wirecore's `docs/architecture.md`, "GatewayServer".
 - Ctrl+C, SIGINT and SIGTERM stop either server with exit code 0.
 
-Environment file (schema `ProtoLib/chat_config.proto`). Unknown keys and values out of range are refused, all of them
-reported at once.
+Environment file (schema `ProtoLib/chat_config.proto`). An unknown key is refused first, on its own. Then all values
+out of range are reported together. 0 means the default for `threads` and `session_timeout_ms`.
 
 | Key | Meaning | Default |
 |---|---|---|
@@ -164,8 +164,8 @@ Ordering: **every record to one session is sent by that session's shard.** So:
 
 - A client that reads too slowly is closed by the gateway when its send queue would pass 1 MiB or 4096 frames. The other
   clients are not affected.
-- On the link each side queues at most `link.sndhwm` messages for the other (default 10000), each up to 256 KiB: about
-  2.5 GiB.
+- On the link each side queues at most `link.sndhwm` messages for the other (default 10000). A message is a batch,
+  usually up to 256 KiB: about 2.5 GiB. A single larger record goes alone.
 - A send past that is refused, and the sender declares the other side dead. It logs `send refused`.
 - When the gateway falls that far behind, `ChatServer` drops every session of that gateway. The gateway then sees
   silence and closes their LOBBY tunnels.
@@ -310,7 +310,7 @@ from a client. The scenarios include no server header, so they check the wire an
 | `test_send_queue_overflow` | A client that stops reading is closed after 40-90 lines of 32 KiB, depending on the OS's socket buffers. The sender in the same room stays and gets every `chat_res` |
 | `test_broadcast_load` | 40 clients in one room send 25 lines each at once. Every client receives all 1000, each sender's in order |
 | `test_close_during_write` | The gateway closes a session while its answer is being sent, 100 times |
-| `test_fuzz_frames` | 150 connections send 1-12 random frames each (fixed seed). Each is answered or closed, and a normal client chats meanwhile and afterwards |
+| `test_fuzz_frames` | 150 connections send 1-12 random frames each (fixed seed). Each is answered, closed, or given up on after 500 ms. A client already in a room is still there afterwards and gets a chat line |
 | `test_max_sessions_enforced` | A connection above the limit is closed. The ones inside stay |
 | `test_backlog_above_os_limit`, `test_max_sessions_above_file_limit` | Limits the OS cannot hold are refused before the port is taken. Skipped on Windows, which has no such limits |
 | `test_connect_before_start` | A client that connects between `init_instance()` and `start()` is served once `start()` ran |

@@ -32,16 +32,19 @@ offered load is 1000² messages per interval.
 | 8M | 20 | pair | 7,177,880 (5,205,230-7,304,930) | 82.07 (15.44-588.8) | 1,076.6 (188.3-1,819.6) | 376 + 58 | 91 | 431 |
 | 8M | 20 | `v1.1.0` | 7,279,760 (4,352,360-7,307,480) | 14.88 (8.00-186.3) | 372.8 (31.36-1,739.5) | 349 | 87 | 466 |
 
-- "pair" is `GatewayServer` with 4 threads + `ChatServer` with 1 thread: 5 server threads. Its CPU is written as gateway
-  + `ChatServer`. `v1.1.0` is the single server, `NetworkServer`, with 4 threads.
+- "pair" is `GatewayServer` with 4 threads + `ChatServer` with 1 thread: 5 shard threads. Each process
+  also has a link thread and a ZeroMQ I/O thread. CPU is of the whole process, written as gateway + `ChatServer`.
+- `v1.1.0` is the single server, `NetworkServer`, with 4 threads.
 - Each value is the median of 3 runs of 20 s, with the range in brackets. The two servers took turns, and the first run
   of each at every load was discarded.
 - "Connected" is the fewest sessions still open at the end of a run. No run of the pair dropped a link batch.
 
 What it shows:
 
-- Up to 6M msg/s both deliver what is offered and keep every session. The second process costs no throughput here.
-- Up to 2M the pair uses about the same CPU as the single server, 0.98 to 1.2 times. From 4M it uses about 1.2 times.
+- Up to 6M msg/s both keep every session and their medians of delivered msg/s are equal.
+- At 4M one of the pair's 3 runs delivered 2.6 % less than the other two. It is the run with a p50 of 622 ms.
+- The pair uses 1.18 times the CPU of the single server at 500k, about the same at 1M and 2M, and about 1.2 times from
+  4M.
 - The latency ranges of the two overlap at every load but one: at 500k the pair's p50 is lower.
 - The pair's latency varies more between runs at 2M and 4M. One of 3 runs had a p99 of 1.1 s at each. At 4M the client
   processes were at 92 to 98 % CPU. Why was not examined.
@@ -56,6 +59,7 @@ What it does not show is in "Gateway: what this does not show".
 | Machine | Intel Core i9-13900HX laptop, 32 logical CPUs |
 | OS | Ubuntu 22.04 on WSL2, kernel 6.18 |
 | Build | preset `linux-release`, g++ 11.4 |
+| Commits | Pair `ade3baa`, single server `eba1a62` (the server code of `v1.1.0`), both with wirecore `809cbf1` |
 | Logging | Pair at `info`, single server at `warn` |
 
 To repeat it, with interval and clients 2000/8, 1000/8, 500/8, 250/8, 167/20, 125/20:
@@ -190,7 +194,8 @@ Limits:
 | Compiler | g++ 11.4 |
 | OS limits | `ulimit -n` hard 1048576, `net.core.somaxconn` 4096, `ip_local_port_range` 32768-60999 |
 
-- Gateway and backend logged at `info` in every run here. `NetworkServer` logged at `warn`, as `tools/bench.sh` sets.
+- Gateway and backend logged at `info` in every run here. `NetworkServer` logged at `warn`, as the
+  `tools/bench.sh` of the tag `v1.1.0` sets.
 - Every run had `dropped_batches` 0 in every process. Every session opened and stayed connected.
 - A refused link send closes the LOBBY tunnels, and then `connected` drops. It did not.
 
@@ -303,7 +308,7 @@ multicast groups of N.
 
 1000 sessions, 8 client processes, random rooms (`--rooms K --chats-per-room 10`), `--duration 20`.
 
-- `NetworkServer`: `tools/bench.sh --threads T`.
+- `NetworkServer`: `tools/bench.sh --threads T` of the tag `v1.1.0`.
 - Gateway pair: `tools/bench_gateway.sh --mode chat --threads T --backend-threads T`.
 - The two took turns. One warm-up run of each was discarded. Each value is the median of 3 runs, with the range in
   brackets.

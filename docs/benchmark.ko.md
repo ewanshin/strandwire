@@ -31,15 +31,17 @@
 | 8M | 20 | 쌍 | 7,177,880 (5,205,230-7,304,930) | 82.07 (15.44-588.8) | 1,076.6 (188.3-1,819.6) | 376 + 58 | 91 | 431 |
 | 8M | 20 | `v1.1.0` | 7,279,760 (4,352,360-7,307,480) | 14.88 (8.00-186.3) | 372.8 (31.36-1,739.5) | 349 | 87 | 466 |
 
-- "쌍"은 스레드 4개의 `GatewayServer` + 스레드 1개의 `ChatServer`다. 서버 스레드는 모두 5개다. CPU는 gateway +
-  `ChatServer`로 적는다. `v1.1.0`은 스레드 4개의 단일 서버 `NetworkServer`다.
+- "쌍"은 스레드 4개의 `GatewayServer` + 스레드 1개의 `ChatServer`다. 샤드 스레드는 5개다. 프로세스마다
+  link 스레드와 ZeroMQ I/O 스레드가 하나씩 더 있다. CPU는 프로세스 전체의 값이고 gateway + `ChatServer`로 적는다.
+- `v1.1.0`은 스레드 4개의 단일 서버 `NetworkServer`다.
 - 값은 20초 실행 3번의 중앙값이고 괄호 안은 범위다. 두 서버를 번갈아 쟀고, 부하마다 각 서버의 첫 실행은 버렸다.
 - "연결"은 실행이 끝날 때 열려 있던 세션 수 중 가장 적은 값이다. 쌍의 어느 실행도 link 묶음을 버리지 않았다.
 
 보여 주는 것:
 
-- 6M msg/s까지 둘 다 제공 부하를 전달하고 모든 세션을 유지한다. 여기서 두 번째 프로세스는 처리량을 깎지 않는다.
-- 2M까지 쌍의 CPU는 단일 서버와 거의 같다(0.98~1.2배). 4M부터는 약 1.2배다.
+- 6M msg/s까지 둘 다 모든 세션을 유지하고, 전달 msg/s의 중앙값이 같다.
+- 4M에서 쌍의 3번 중 한 번은 나머지 두 번보다 2.6 % 적게 전달했다. p50이 622 ms였던 실행이다.
+- 쌍의 CPU는 500k에서 단일 서버의 1.18배, 1M과 2M에서 거의 같고, 4M부터 약 1.2배다.
 - 두 서버의 지연 범위는 한 곳을 빼고 모든 부하에서 겹친다. 500k에서는 쌍의 p50이 더 낮다.
 - 2M과 4M에서 쌍의 지연은 실행마다 더 크게 달라진다. 두 부하 모두 3번 중 한 번은 p99가 1.1초였다. 4M에서 클라이언트
   프로세스는 CPU 92~98%였다. 이유는 조사하지 않았다.
@@ -54,6 +56,7 @@
 | 기계 | Intel Core i9-13900HX 노트북, 논리 CPU 32개 |
 | OS | WSL2의 Ubuntu 22.04, 커널 6.18 |
 | 빌드 | 프리셋 `linux-release`, g++ 11.4 |
+| 커밋 | 쌍 `ade3baa`, 단일 서버 `eba1a62`(서버 코드는 `v1.1.0`과 같다), 둘 다 wirecore `809cbf1` |
 | 로그 | 쌍은 `info`, 단일 서버는 `warn` |
 
 다시 재려면 주기와 클라이언트 수를 2000/8, 1000/8, 500/8, 250/8, 167/20, 125/20으로 준다:
@@ -188,7 +191,8 @@ tools/bench_gateway.sh --mode chat --rooms 10 --sessions 1000 --clients 8 --thre
 | 컴파일러 | g++ 11.4 |
 | OS 한도 | `ulimit -n` hard 1048576, `net.core.somaxconn` 4096, `ip_local_port_range` 32768-60999 |
 
-- 여기의 모든 실행에서 gateway와 뒷단은 `info`로 로그했다. `NetworkServer`는 `tools/bench.sh`대로 `warn`이다.
+- 여기의 모든 실행에서 gateway와 뒷단은 `info`로 로그했다. `NetworkServer`는 태그 `v1.1.0`의
+  `tools/bench.sh`대로 `warn`이다.
 - 모든 실행에서 모든 프로세스의 `dropped_batches`가 0이었다. 모든 세션이 열렸고 끝까지 연결되어 있었다.
 - link 송신이 거부되면 LOBBY 터널이 닫히고 `connected`가 줄어든다. 줄지 않았다.
 
@@ -297,7 +301,7 @@ echo 행이 기록보다 낮다. 기계와 코드를 가르기 위해 옛 빌드
 
 세션 1000개, 클라이언트 프로세스 8개, 임의의 방(`--rooms K --chats-per-room 10`), `--duration 20`.
 
-- `NetworkServer`: `tools/bench.sh --threads T`.
+- `NetworkServer`: 태그 `v1.1.0`의 `tools/bench.sh --threads T`.
 - gateway 쌍: `tools/bench_gateway.sh --mode chat --threads T --backend-threads T`.
 - 둘을 번갈아 돌렸다. 각각 첫 실행(warm-up) 하나는 버렸다. 값은 3번의 중앙값이고 괄호는 범위다.
 - 쌍의 CPU는 gateway + `ChatServer`로 적는다.

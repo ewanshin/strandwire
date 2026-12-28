@@ -200,7 +200,8 @@ On Linux and macOS:
 - Ctrl+C stops a server cleanly.
 - Keys of the two files: `docs/architecture.md`, "ChatServer", and wirecore's `docs/architecture.md`, "GatewayServer".
 - The gateway example keeps `backlog` at 128 and `max_sessions` at 150, so that it starts with macOS's stock limits.
-  For more sessions raise `max_sessions`; above `ulimit -n` minus 64 the gateway refuses to start.
+  For more sessions raise `max_sessions`. The gateway refuses to start unless `ulimit -n` is at least `max_sessions` + 64
+  + 2 per thread + 3 per backend: 225 with the example.
 - `--ip` defaults to every interface for clients. The link between the servers is not encrypted or authenticated: keep
   `ChatServer` on a private address.
 - Options of the two clients:

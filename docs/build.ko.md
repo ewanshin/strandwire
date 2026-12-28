@@ -198,7 +198,8 @@ Linux와 macOS에서:
 - Ctrl+C가 서버를 깨끗하게 멈춘다.
 - 두 파일의 키: `docs/architecture.ko.md`, "ChatServer"와 wirecore의 `docs/architecture.ko.md`, "GatewayServer".
 - gateway 예제는 `backlog`를 128, `max_sessions`를 150으로 둔다. 그래서 macOS의 기본 한도에서 시작한다. 세션을 더
-  받으려면 `max_sessions`를 올린다. `ulimit -n` 빼기 64를 넘으면 gateway가 시작을 거부한다.
+  받으려면 `max_sessions`를 올린다. `ulimit -n`이 `max_sessions` + 64 + 스레드마다 2 + 뒷단마다 3보다 작으면
+  gateway가 시작을 거부한다. 예제에서는 225다.
 - `--ip`의 기본값은 클라이언트에게 모든 인터페이스다. 두 서버 사이의 link에는 암호화도 인증도 없다. `ChatServer`는
   사설 주소에 둔다.
 - 두 클라이언트의 옵션:

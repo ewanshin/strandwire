@@ -94,7 +94,8 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
   wirecore의 `docs/architecture.ko.md`, "GatewayServer"에 있다.
 - Ctrl+C, SIGINT, SIGTERM이 어느 서버든 종료 코드 0으로 멈춘다.
 
-환경 파일(스키마 `ProtoLib/chat_config.proto`). 모르는 키와 범위를 벗어난 값은 거부하고, 전부 한꺼번에 알린다.
+환경 파일(스키마 `ProtoLib/chat_config.proto`). 모르는 키는 먼저, 따로 거부한다. 그다음 범위를 벗어난
+값을 모두 한꺼번에 알린다. `threads`와 `session_timeout_ms`의 0은 기본값을 뜻한다.
 
 | 키 | 뜻 | 기본값 |
 |---|---|---|
@@ -157,8 +158,8 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
 
 - 너무 느리게 읽는 클라이언트는 송신 큐가 1 MiB나 4096프레임을 넘게 될 때 gateway가 닫는다. 다른 클라이언트에는
   영향이 없다.
-- link에서 양쪽은 상대에게 갈 메시지를 많아야 `link.sndhwm`개(기본 10000) 쌓는다. 하나는 256 KiB까지다. 합해서 약
-  2.5 GiB다.
+- link에서 양쪽은 상대에게 갈 메시지를 많아야 `link.sndhwm`개(기본 10000) 쌓는다. 메시지 하나는 묶음 하나이고
+  보통 256 KiB까지다. 합해서 약 2.5 GiB다. 그보다 큰 레코드는 혼자 간다.
 - 그것을 넘는 송신은 거부되고, 보낸 쪽은 상대가 죽었다고 선언한다. `send refused`를 로그에 남긴다.
 - gateway가 그만큼 밀리면 `ChatServer`는 그 gateway의 모든 세션을 버린다. 그러면 gateway는 침묵을 보고 그 세션들의
   LOBBY 터널을 닫는다.
@@ -300,7 +301,7 @@ ctest --preset windows-msvc -R chat_test --output-on-failure  # one
 | `test_send_queue_overflow` | 읽기를 멈춘 클라이언트는 OS의 소켓 버퍼에 따라 32 KiB 줄 40-90개 뒤에 닫힌다. 같은 방의 보내는 쪽은 남아서 모든 `chat_res`를 받는다 |
 | `test_broadcast_load` | 한 방의 클라이언트 40개가 한꺼번에 25줄씩 보낸다. 모두가 1000줄 전부를, 보낸 사람마다 순서대로 받는다 |
 | `test_close_during_write` | gateway가 답을 보내는 중인 세션을 닫는다. 100번 |
-| `test_fuzz_frames` | 연결 150개가 임의 프레임을 1-12개씩 보낸다(고정 시드). 각각 답을 받거나 닫히고, 정상 클라이언트는 그동안에도 그 뒤에도 채팅한다 |
+| `test_fuzz_frames` | 연결 150개가 임의 프레임을 1-12개씩 보낸다(고정 시드). 각각 답을 받거나, 닫히거나, 500 ms 뒤에 포기한다. 먼저 방에 있던 클라이언트는 그 뒤에도 남아 채팅 줄을 받는다 |
 | `test_max_sessions_enforced` | 한도를 넘는 연결은 닫힌다. 한도 안의 연결은 남는다 |
 | `test_backlog_above_os_limit`, `test_max_sessions_above_file_limit` | OS가 감당하지 못하는 한도는 포트를 잡기 전에 거부한다. 그런 한도가 없는 Windows에서는 건너뛴다 |
 | `test_connect_before_start` | `init_instance()`와 `start()` 사이에 연결한 클라이언트를 `start()` 뒤에 처리한다 |

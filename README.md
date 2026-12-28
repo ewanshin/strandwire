@@ -58,7 +58,8 @@ Performance
 ---
 
 1000 sessions, every session in one room. Each chat line goes to all 1000, so the offered load is 1000² messages per
-interval. Linux, Release build, 5 server threads in all: `GatewayServer` with 4 and `ChatServer` with 1.
+interval. Linux, Release build, 5 shard threads: 4 in `GatewayServer`, 1 in `ChatServer`. Each process also has a link
+thread and a ZeroMQ I/O thread.
 
 | Offered msg/s | Client processes | Delivered msg/s | Latency p50 | Latency p99 | Sessions still connected |
 |---|---|---|---|---|---|
@@ -73,8 +74,9 @@ interval. Linux, Release build, 5 server threads in all: `GatewayServer` with 4 
 
 - Median of 3 runs. Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
 - Up to 6M the servers keep every session. Delivered is below offered because the time to connect and log in counts.
-- Under the same load the single server of `v1.1.0` (`NetworkServer`, 4 threads) delivers the same up to 6M, so the
-  second process costs no throughput there. From 4M the pair uses about 1.2 times the CPU.
+- Under the same load the single server of `v1.1.0` (`NetworkServer`, 4 threads) has the same median up to 6M. At 4M one
+  of the pair's 3 runs delivered 2.6 % less.
+- The pair uses 1.2 times the CPU of the single server at 500k and from 4M, and about the same at 1M and 2M.
 - Latency varies between runs at 2M and 4M: one of 3 runs had a p99 of 1.1 s at each. The single server's did not.
 - At 8M each server lost sessions in one of 3 runs.
 - `v1.1.0` was also compared with servers written in Rust, Go, asio's example style and Node.js
