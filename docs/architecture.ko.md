@@ -193,6 +193,7 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
 바꾼 뒤에는 이것으로 확인한다.
 
 - 단일 스레드 `io_context` 위의 세션 N개.
+- 읽기 한 번이 도착한 프레임들을 1 KB까지 가져온다. 서버보다 클라이언트가 먼저 한계에 닿지 않게 하기 위해서다.
 - 세션마다: 터널 열기 → `UserName<n>`으로 로그인 → 0..interval-1 ms 임의 지연 → 반복:
   1. 1..`--rooms` 중 직전 방이 아닌 임의의 방에 들어간다. `ROOM_FULL`이면 한 주기 기다리고 다른 방을 고른다.
   2. 주기마다 한 줄씩 `--chats-per-room`줄을 채팅한다.

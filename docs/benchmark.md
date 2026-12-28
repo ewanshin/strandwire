@@ -19,18 +19,18 @@ offered load is 1000² messages per interval.
 
 | Offered msg/s | Client processes | Server | Delivered msg/s | p50 ms | p99 ms | Server CPU % | Client CPU % (max) | Connected (min) |
 |---|---|---|---|---|---|---|---|---|
-| 500k | 8 | pair | 463,188 (463,037-463,643) | 0.52 (0.45-0.55) | 3.19 (2.58-3.87) | 134 + 7 | 21 | 1000 |
-| 500k | 8 | `v1.1.0` | 463,541 (462,793-463,644) | 0.69 (0.65-0.76) | 2.51 (2.37-2.68) | 119 | 19 | 1000 |
-| 1M | 8 | pair | 948,281 (947,120-948,627) | 1.16 (0.65-1.23) | 6.33 (6.01-7.92) | 251 + 14 | 43 | 1000 |
-| 1M | 8 | `v1.1.0` | 948,140 (947,419-948,183) | 1.24 (1.09-1.43) | 6.76 (4.91-32.53) | 265 | 44 | 1000 |
-| 2M | 8 | pair | 1,912,900 (1,909,510-1,913,790) | 1.57 (1.24-7.40) | 5.00 (4.38-1,132.2) | 311 + 21 | 64 | 1000 |
-| 2M | 8 | `v1.1.0` | 1,912,410 (1,912,200-1,914,200) | 2.18 (2.04-2.20) | 6.62 (6.09-6.93) | 339 | 70 | 1000 |
-| 4M | 8 | pair | 3,839,640 (3,740,390-3,840,690) | 6.00 (3.83-622.1) | 130.3 (14.57-1,142.7) | 390 + 54 | 95 | 1000 |
-| 4M | 8 | `v1.1.0` | 3,839,540 (3,839,350-3,841,060) | 3.89 (3.53-7.81) | 19.03 (18.87-101.8) | 363 | 93 | 1000 |
-| 6M | 20 | pair | 5,466,309 (5,459,840-5,468,370) | 4.45 (3.82-9.29) | 21.64 (10.40-109.2) | 365 + 49 | 74 | 1000 |
-| 6M | 20 | `v1.1.0` | 5,465,490 (5,465,320-5,467,290) | 6.23 (4.77-6.32) | 20.24 (14.81-21.19) | 345 | 80 | 1000 |
-| 8M | 20 | pair | 7,177,880 (5,205,230-7,304,930) | 82.07 (15.44-588.8) | 1,076.6 (188.3-1,819.6) | 376 + 58 | 91 | 431 |
-| 8M | 20 | `v1.1.0` | 7,279,760 (4,352,360-7,307,480) | 14.88 (8.00-186.3) | 372.8 (31.36-1,739.5) | 349 | 87 | 466 |
+| 500k | 8 | pair | 463,392 (463,159-464,217) | 0.49 (0.48-0.50) | 1.68 (1.61-1.83) | 102 + 6 | 11 | 1000 |
+| 500k | 8 | `v1.1.0` | 463,074 (463,047-463,163) | 0.55 (0.53-0.56) | 1.96 (1.79-2.00) | 104 | 12 | 1000 |
+| 1M | 8 | pair | 947,777 (947,752-948,508) | 0.55 (0.53-0.58) | 2.36 (2.23-2.88) | 195 + 9 | 21 | 1000 |
+| 1M | 8 | `v1.1.0` | 948,093 (947,713-948,969) | 0.61 (0.54-0.75) | 2.90 (2.48-3.39) | 213 | 23 | 1000 |
+| 2M | 8 | pair | 1,913,200 (1,912,410-1,914,460) | 1.04 (1.04-1.14) | 3.19 (3.13-3.53) | 293 + 16 | 33 | 1000 |
+| 2M | 8 | `v1.1.0` | 1,914,010 (1,913,690-1,914,790) | 1.86 (1.36-1.90) | 4.20 (4.08-4.50) | 338 | 40 | 1000 |
+| 4M | 8 | pair | 3,841,690 (3,839,260-3,843,340) | 2.10 (1.57-2.25) | 4.77 (3.58-5.57) | 358 + 31 | 45 | 1000 |
+| 4M | 8 | `v1.1.0` | 3,839,900 (3,839,640-3,841,010) | 2.81 (2.53-2.96) | 5.61 (5.16-6.38) | 371 | 48 | 1000 |
+| 6M | 20 | pair | 5,467,690 (5,466,450-5,468,810) | 3.69 (2.88-4.44) | 8.39 (7.60-12.71) | 370 + 42 | 22 | 1000 |
+| 6M | 20 | `v1.1.0` | 5,467,210 (5,466,680-5,467,620) | 4.33 (4.32-4.87) | 10.09 (9.08-16.69) | 344 | 22 | 1000 |
+| 8M | 20 | pair | 7,303,420 (7,300,320-7,305,880) | 6.08 (5.87-6.51) | 16.48 (15.97-18.57) | 377 + 46 | 22 | 1000 |
+| 8M | 20 | `v1.1.0` | 7,307,190 (7,303,920-7,307,570) | 5.95 (4.51-6.35) | 17.20 (15.08-20.12) | 352 | 22 | 1000 |
 
 - "pair" is `GatewayServer` with 4 threads + `ChatServer` with 1 thread: 5 shard threads. Each process
   also has a link thread and a ZeroMQ I/O thread. CPU is of the whole process, written as gateway + `ChatServer`.
@@ -41,15 +41,12 @@ offered load is 1000² messages per interval.
 
 What it shows:
 
-- Up to 6M msg/s both keep every session and their medians of delivered msg/s are equal.
-- At 4M one of the pair's 3 runs delivered 2.6 % less than the other two. It is the run with a p50 of 622 ms.
-- The pair uses 1.18 times the CPU of the single server at 500k, about the same at 1M and 2M, and about 1.2 times from
-  4M.
-- The latency ranges of the two overlap at every load but one: at 500k the pair's p50 is lower.
-- The pair's latency varies more between runs at 2M and 4M. One of 3 runs had a p99 of 1.1 s at each. At 4M the client
-  processes were at 92 to 98 % CPU. Why was not examined.
-- 8M is past what this machine carries steadily. Each server lost sessions in one of 3 runs, 569 for the pair and 534
-  for the single server, and kept all 1000 in the other two.
+- Up to 8M msg/s both servers kept every session in every run. Their medians of delivered msg/s differ by less than
+  0.1 %.
+- The pair uses 0.91 to 1.05 times the CPU of the single server up to 4M, and 1.2 times at 6M and 8M.
+- The pair's p50 is lower than the single server's at 500k, 2M and 4M. At 1M, 6M and 8M the ranges overlap.
+- No measured run had a p99 above 21 ms.
+- The clients were not the limit: the busiest process was at 48 % CPU.
 
 What it does not show is in "Gateway: what this does not show".
 
@@ -59,7 +56,7 @@ What it does not show is in "Gateway: what this does not show".
 | Machine | Intel Core i9-13900HX laptop, 32 logical CPUs |
 | OS | Ubuntu 22.04 on WSL2, kernel 6.18 |
 | Build | preset `linux-release`, g++ 11.4 |
-| Commits | Pair `ade3baa`, single server `eba1a62` (the server code of `v1.1.0`), both with wirecore `809cbf1` |
+| Commits | Pair and `DummyClient` `b110327`, single server `v1.1.0`, all with wirecore `809cbf1` |
 | Logging | Pair at `info`, single server at `warn` |
 
 To repeat it, with interval and clients 2000/8, 1000/8, 500/8, 250/8, 167/20, 125/20:
@@ -76,7 +73,12 @@ tools/bench.sh --rooms 1 --chats-per-room 0 --max-members 1000 --sessions 1000 -
                --interval-ms 1000 --duration 20
 ```
 
-`--clients` is 20 above 4M because 8 processes run out of CPU, and `--group-size` must be a multiple of it.
+- The single server was measured with this version's `DummyClient` too. Copy that checkout's `NetworkServer` and this
+  version's `DummyClient` into one folder and give it as `--bin <folder>`.
+- `--clients` is 20 above 4M because 8 processes are already at 45 % CPU at 4M. `--group-size` must be a multiple of it.
+- Every table below this section was measured with the earlier `DummyClient`. It made two reads per frame and used about
+  2 to 4 times the CPU. A client at its limit looks like latency of the server: a p99 of 1.1 s at 4M was that. Do not
+  compare the values here with those tables.
 
 ## Gateway measurements
 
@@ -350,7 +352,8 @@ multicast groups of N.
 ### Gateway: what this does not show
 
 - A network. Servers and clients share one machine over loopback, under WSL2.
-- The limit of the pair. In the heaviest rows the clients are saturated.
+- The limit of the pair. In the heaviest rows of this section the clients are saturated. 1000 sessions in one room
+  were measured up to 8M only.
 - Where the pair's extra CPU goes. Nothing was profiled.
 - Which core a thread ran on. The CPU has P- and E-cores.
 - macOS. `bench_gateway.sh` runs on Linux only.

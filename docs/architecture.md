@@ -200,6 +200,7 @@ The load-test client. The automated tests do not cover sustained load; after cha
 send path, verify with this.
 
 - N sessions on a single-threaded `io_context`.
+- One read takes the frames that have arrived, up to 1 KB, so that the client is not the limit before the servers.
 - Per session: open the tunnel → log in as `UserName<n>` → random delay of 0..interval-1 ms → repeat:
   1. Join a random room of 1..`--rooms`, not the previous one. `ROOM_FULL`: wait one interval and pick another.
   2. Chat `--chats-per-room` lines, one per interval.

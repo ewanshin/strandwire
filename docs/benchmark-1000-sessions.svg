@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Delivered against offered load for GatewayServer + ChatServer and the single server of v1.1.0. The two are equal up to 6M messages per second.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Delivered against offered load for GatewayServer + ChatServer and the single server of v1.1.0. The two are equal up to 8M messages per second.">
 <style>
   .bg { fill: #ffffff; } .t1 { fill: #191919; } .t2 { fill: #666666; }
   .grid { stroke: #e5e5e5; } .axis { stroke: #b3b3b3; } .ref { stroke: #9c9c9c; }
@@ -13,7 +13,7 @@
 </style>
 <rect class="bg" width="760" height="440" rx="8"/>
 <text class="t1" x="72" y="32" font-size="17" font-weight="600">1000 sessions in one room: delivered vs offered load</text>
-<text class="t2" x="72" y="53" font-size="12.5">Linux (WSL2), i9-13900HX, Release. Points: median of 3 runs of 20 s. Bars: lowest and highest run.</text>
+<text class="t2" x="72" y="53" font-size="12.5">Linux (WSL2), i9-13900HX, Release. Points: median of 3 runs of 20 s. The range is smaller than a point.</text>
 <line class="grid" x1="72" x2="620" y1="384" y2="384" stroke-width="1"/><text class="t2" x="62" y="388" font-size="12" text-anchor="end">0</text>
 <line class="grid" x1="72" x2="620" y1="312" y2="312" stroke-width="1"/><text class="t2" x="62" y="316" font-size="12" text-anchor="end">2M</text>
 <line class="grid" x1="72" x2="620" y1="240" y2="240" stroke-width="1"/><text class="t2" x="62" y="244" font-size="12" text-anchor="end">4M</text>
@@ -30,23 +30,20 @@
 <text class="t2" x="18" y="240" font-size="12.5" text-anchor="middle" transform="rotate(-90 18 240)">Delivered msg/s</text>
 <line class="ref" x1="72" y1="384" x2="584" y2="96" stroke-width="1.5" stroke-dasharray="5 5"/>
 <text class="t2" x="592" y="100" font-size="12">all delivered</text>
-<polyline class="s1" fill="none" stroke-width="2" stroke-linejoin="round" points="109.0,367.3 141.0,349.9 205.0,315.2 333.0,245.8 461.0,187.2 589.0,121.9"/>
+<polyline class="s1" fill="none" stroke-width="2" stroke-linejoin="round" points="109.0,367.3 141.0,349.9 205.0,315.1 333.0,245.8 461.0,187.2 589.0,120.9"/>
 <circle class="f1 ring" cx="109.0" cy="367.3" r="4.5" stroke-width="2"/>
 <circle class="f1 ring" cx="141.0" cy="349.9" r="4.5" stroke-width="2"/>
-<circle class="f1 ring" cx="205.0" cy="315.2" r="4.5" stroke-width="2"/>
+<circle class="f1 ring" cx="205.0" cy="315.1" r="4.5" stroke-width="2"/>
 <circle class="f1 ring" cx="333.0" cy="245.8" r="4.5" stroke-width="2"/>
 <circle class="f1 ring" cx="461.0" cy="187.2" r="4.5" stroke-width="2"/>
-<path class="s1" fill="none" stroke-width="2" d="M589.0 120.9V227.3m-4 0h8"/>
-<circle class="f1 ring" cx="589.0" cy="121.9" r="4.5" stroke-width="2"/>
-<polyline class="s0" fill="none" stroke-width="2" stroke-linejoin="round" points="99.0,367.3 131.0,349.9 195.0,315.1 323.0,245.8 451.0,187.2 579.0,125.6"/>
+<circle class="f1 ring" cx="589.0" cy="120.9" r="4.5" stroke-width="2"/>
+<polyline class="s0" fill="none" stroke-width="2" stroke-linejoin="round" points="99.0,367.3 131.0,349.9 195.0,315.1 323.0,245.7 451.0,187.2 579.0,121.1"/>
 <circle class="f0 ring" cx="99.0" cy="367.3" r="4.5" stroke-width="2"/>
 <circle class="f0 ring" cx="131.0" cy="349.9" r="4.5" stroke-width="2"/>
 <circle class="f0 ring" cx="195.0" cy="315.1" r="4.5" stroke-width="2"/>
-<circle class="f0 ring" cx="323.0" cy="245.8" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="323.0" cy="245.7" r="4.5" stroke-width="2"/>
 <circle class="f0 ring" cx="451.0" cy="187.2" r="4.5" stroke-width="2"/>
-<path class="s0" fill="none" stroke-width="2" d="M579.0 121.0V196.6m-4 0h8"/>
-<circle class="f0 ring" cx="579.0" cy="125.6" r="4.5" stroke-width="2"/>
+<circle class="f0 ring" cx="579.0" cy="121.1" r="4.5" stroke-width="2"/>
 <line class="s0" x1="84" x2="106" y1="86" y2="86" stroke-width="2"/><circle class="f0 ring" cx="95" cy="86" r="4.5" stroke-width="2"/><text class="t1" x="114" y="90" font-size="12.5">GatewayServer (4 threads) + ChatServer (1 thread)</text>
 <line class="s1" x1="84" x2="106" y1="106" y2="106" stroke-width="2"/><circle class="f1 ring" cx="95" cy="106" r="4.5" stroke-width="2"/><text class="t1" x="114" y="110" font-size="12.5">NetworkServer of v1.1.0 (4 threads)</text>
-<text class="t2" x="598" y="204" font-size="12"><tspan x="598">Each lost sessions</tspan><tspan x="598" dy="16">in one of 3 runs</tspan></text>
 </svg>

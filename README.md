@@ -63,22 +63,19 @@ thread and a ZeroMQ I/O thread.
 
 | Offered msg/s | Client processes | Delivered msg/s | Latency p50 | Latency p99 | Sessions still connected |
 |---|---|---|---|---|---|
-| 500k | 8 | 463,188 | 0.5 ms | 3.2 ms | 1000 |
-| 1M | 8 | 948,281 | 1.2 ms | 6.3 ms | 1000 |
-| 2M | 8 | 1,912,900 | 1.6 ms | 5.0 ms | 1000 |
-| 4M | 8 | 3,839,640 | 6.0 ms | 130 ms | 1000 |
-| 6M | 20 | 5,466,309 | 4.5 ms | 21.6 ms | 1000 |
-| 8M | 20 | 7,177,880 | 82 ms | 1,077 ms | 1000, but 431 in one of 3 runs |
+| 500k | 8 | 463,392 | 0.5 ms | 1.7 ms | 1000 |
+| 1M | 8 | 947,777 | 0.6 ms | 2.4 ms | 1000 |
+| 2M | 8 | 1,913,200 | 1.0 ms | 3.2 ms | 1000 |
+| 4M | 8 | 3,841,690 | 2.1 ms | 4.8 ms | 1000 |
+| 6M | 20 | 5,467,690 | 3.7 ms | 8.4 ms | 1000 |
+| 8M | 20 | 7,303,420 | 6.1 ms | 16.5 ms | 1000 |
 
 ![Delivered vs offered load at 1000 sessions](docs/benchmark-1000-sessions.svg)
 
 - Median of 3 runs. Measured on one machine over loopback: Intel i9-13900HX laptop, Ubuntu 22.04 on WSL2.
-- Up to 6M the servers keep every session. Delivered is below offered because the time to connect and log in counts.
-- Under the same load the single server of `v1.1.0` (`NetworkServer`, 4 threads) has the same median up to 6M. At 4M one
-  of the pair's 3 runs delivered 2.6 % less.
-- The pair uses 1.2 times the CPU of the single server at 500k and from 4M, and about the same at 1M and 2M.
-- Latency varies between runs at 2M and 4M: one of 3 runs had a p99 of 1.1 s at each. The single server's did not.
-- At 8M each server lost sessions in one of 3 runs.
+- Every session stayed connected in every run. Delivered is below offered because the time to connect and log in counts.
+- Under the same load the single server of `v1.1.0` (`NetworkServer`, 4 threads) delivers the same.
+- The pair uses about the same CPU as the single server up to 4M, and 1.2 times at 6M and 8M.
 - `v1.1.0` was also compared with servers written in Rust, Go, asio's example style and Node.js
   ([comparison](docs/benchmark.md#comparison-with-other-implementations)).
 
