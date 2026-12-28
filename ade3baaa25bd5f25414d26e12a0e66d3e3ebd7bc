@@ -1,0 +1,14 @@
+단일 서버를 지움
+
+NetworkServer, ServerLib, LogLib, common을 지운다. lobby_config.proto와 이것들만 쓰던 테스트도 함께 지운다. 채팅 서비스는
+이제 GatewayServer(wirecore) + ChatServer(ChatLib)다. 단일 서버가 있는 마지막 커밋은 이 커밋의 부모이고, 그 버전은
+v1.1.0이다.
+
+- wire_test는 docs/protocol.md의 chat 예시와 msgid 값을 wirecore의 인코더로 확인한다. 와이어 자체는 wirecore의
+  wire_test가 확인한다.
+- tools/bench.sh는 bench/의 서버만 돌린다. --server가 필수이고 --max-members는 없어졌다. 쌍은
+  tools/bench_gateway.sh로 잰다.
+- tools/publish_public.sh를 지운다. 이 저장소에서 직접 개발한다.
+- 빌드의 netsys_* 이름을 strandwire_*로 바꾼다.
+
+문서는 다음 커밋에서 따라온다.
