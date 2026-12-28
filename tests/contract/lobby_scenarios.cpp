@@ -815,9 +815,9 @@ void reopen_during_room_list(const lobby_endpoint& e)
 
 std::vector<char> with_msgid(std::uint32_t msgid, std::initializer_list<char> body = {})
 {
-    std::vector<char> out(wirecore::lpn::MSGID_SIZE);
+    std::vector<char> out(wirecore::lpn::MSGID_SIZE + body.size());
     wirecore::lpn::put_u32(out.data(), msgid);
-    out.insert(out.end(), body);
+    std::copy(body.begin(), body.end(), out.data() + wirecore::lpn::MSGID_SIZE);
     return out;
 }
 
