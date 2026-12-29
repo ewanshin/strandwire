@@ -23,9 +23,11 @@
   <ItemGroup>
     <ClCompile Include="dummy_client_test.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="..\DummyClient\client_options.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\DummyClient\progress.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\DummyClient\client_options.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="..\DummyClient\progress.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="..\third_party\wirecore\wirecore\common\server_define.h"><Filter>wirecore\common</Filter></ClInclude>
     <ClInclude Include="..\third_party\wirecore\wirecore\lpn\wire.h"><Filter>wirecore\lpn</Filter></ClInclude>
     <ClInclude Include="..\third_party\wirecore\wirecore\testing\test_support.h"><Filter>wirecore\testing</Filter></ClInclude>

@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <iomanip>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <system_error>
+#include <utility>
 
 #include "DummyClient/client_log.h"
 #include "error_code.pb.h"
@@ -59,10 +62,52 @@ std::uint64_t now_ns()
 
 } // namespace
 
+session_group::session_group(std::size_t sessions, std::string ready_text, std::function<void()> on_all_closed)
+    : sessions_(sessions),
+      ready_text_(std::move(ready_text)),
+      on_all_closed_(std::move(on_all_closed))
+{}
+
+void session_group::ready()
+{
+    if (++ready_ != sessions_)
+    {
+        return;
+    }
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started_;
+    std::ostringstream text;
+    text << "all " << sessions_ << " sessions " << ready_text_ << " after " << std::fixed << std::setprecision(1)
+         << took.count() << " s";
+    client_log.info(text.str());
+}
+
+void session_group::closed()
+{
+    if (++closed_ == sessions_)
+    {
+        on_all_closed_();
+    }
+}
+
+void session_group::failure(const std::string& text)
+{
+    if (++failures_ > MAX_FAILURE_LINES)
+    {
+        client_log.debug(text);
+        return;
+    }
+    client_log.error(text);
+    if (failures_ == MAX_FAILURE_LINES)
+    {
+        client_log.error("further failures are at debug level");
+    }
+}
+
 // index becomes the player name "UserName<index>"; main() numbers sessions from --first-index (1001).
 // index는 플레이어 이름 "UserName<index>"가 된다. main()은 세션에 --first-index(1001)부터 번호를 매긴다.
-dummy_session::dummy_session(asio::io_context& io, int index, const client_options& options)
+dummy_session::dummy_session(asio::io_context& io, int index, const client_options& options, session_group& group)
     : io_(io),
+      group_(group),
       socket_(io),
       chat_timer_(io),
       heartbeat_timer_(io),
@@ -150,11 +195,13 @@ asio::awaitable<void> dummy_session::run(asio::ip::tcp::endpoint target)
     catch (const std::system_error& e)
     {
         if (e.code() != asio::error::operation_aborted)
-            client_log.error("[", name_, "] disconnected: ", describe(e.code()));
+        {
+            group_.failure("[" + name_ + "] disconnected: " + describe(e.code()));
+        }
     }
     catch (const std::exception& e)
     {
-        client_log.error("[", name_, "] error: ", e.what());
+        group_.failure("[" + name_ + "] error: " + e.what());
     }
     close();
 }
@@ -194,7 +241,10 @@ asio::awaitable<void> dummy_session::room_loop()
             if (reply_error_ == nserror::SUCCESS)
             {
                 if (uses_rooms)
+                {
                     ++rooms_joined_;
+                    in_room_ = true;
+                }
                 // a fixed room, no rooms and chats_per_room 0 never leave
                 // 고정 방, 방 없음, chats_per_room 0은 나가지 않는다
                 const bool stays = !uses_rooms || fixed_room_ > 0 || chats_per_room_ == 0;
@@ -208,11 +258,13 @@ asio::awaitable<void> dummy_session::room_loop()
                     // 쓰기 직전에 시각을 기록한다: 동기 송신 시간도 표본에 포함된다.
                     pending_[seq] = std::chrono::steady_clock::now();
                     send_message(req);
+                    ++chats_sent_;
                     chat_timer_.expires_after(interval_);
                     co_await chat_timer_.async_wait(asio::use_awaitable);
                 }
                 if (!co_await request(chat::leave_room_req()))
                     break;
+                in_room_ = false;
                 // lines still unanswered will not be echoed any more
                 // 아직 답이 없는 줄은 더 이상 되돌아오지 않는다
                 pending_.clear();
@@ -312,7 +364,8 @@ void dummy_session::on_frame(const lpn::frame& f)
         break;
     case lpn::packet_type::disconnect:
     case lpn::packet_type::failed:
-        client_log.error("[", name_, "] tunnel closed by server (type ", static_cast<int>(f.type), ")");
+        group_.failure("[" + name_ + "] tunnel closed by server (type " + std::to_string(static_cast<int>(f.type)) +
+                       ")");
         close();
         break;
     default:
@@ -329,6 +382,7 @@ void dummy_session::on_open()
         return;
     }
     opened_ = true;
+    group_.ready();
     if (mode_ != client_mode::echo)
     {
         return;
@@ -417,11 +471,12 @@ void dummy_session::on_login_res(const chat::login_res& res)
 {
     if (res.error_code_() != nserror::SUCCESS)
     {
-        client_log.error("[", name_, "] login failed: ", res.error_code_());
+        group_.failure("[" + name_ + "] login failed: " + std::to_string(res.error_code_()));
         close();
         return;
     }
     logged_in_ = true;
+    group_.ready();
     // one per session: debug level
     // 세션마다 하나: debug 레벨
     client_log.debug("LOGIN OK: ID[", res.player_id(), "] Name[", name_, "]");
@@ -497,4 +552,10 @@ void dummy_session::close()
     reply_timer_.cancel();
     socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
     socket_.close(ec);
+    in_room_ = false;
+    if (!closed_)
+    {
+        closed_ = true;
+        group_.closed();
+    }
 }

@@ -2,9 +2,9 @@ add_executable(wire_test wire_test.cpp)
 target_link_libraries(wire_test PRIVATE ProtoLib wirecore::lpn wirecore::testing)
 add_test(NAME wire_test COMMAND wire_test)
 
-# Builds DummyClient's option and payload code straight into the test: it is not a library.
-# DummyClient의 옵션과 페이로드 코드를 테스트에 바로 빌드한다. 라이브러리가 아니다.
-add_executable(dummy_client_test dummy_client_test.cpp ../DummyClient/client_options.cpp)
+# Builds DummyClient's option, payload and progress code straight into the test: it is not a library.
+# DummyClient의 옵션, 페이로드, 진행 줄 코드를 테스트에 바로 빌드한다. 라이브러리가 아니다.
+add_executable(dummy_client_test dummy_client_test.cpp ../DummyClient/client_options.cpp ../DummyClient/progress.cpp)
 target_include_directories(dummy_client_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(dummy_client_test PRIVATE wirecore::common wirecore::lpn wirecore::testing)
 add_test(NAME dummy_client_test COMMAND dummy_client_test)

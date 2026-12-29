@@ -53,7 +53,7 @@ client -- TCP, LPN --> GatewayServer -- ZeroMQ link --> ChatServer
 | `NetworkClient` | 실행 파일 | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | 대화형 콘솔 채팅 클라이언트 |
 | `DummyClient` | 실행 파일 | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | 부하 테스트 클라이언트 |
 | `wire_test` | 테스트 | `tests/` | ProtoLib, wirecore (lpn, testing) | `docs/protocol.md`의 바이트 예제와 msgid |
-| `dummy_client_test` | 테스트 | `tests/` | wirecore (common, lpn, testing) | DummyClient 옵션, echo 페이로드, 방 |
+| `dummy_client_test` | 테스트 | `tests/` | wirecore (common, lpn, testing) | DummyClient 옵션, echo 페이로드, 방, 진행 줄 |
 | `chat_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | gateway 뒤의 `ChatLib`, 한 프로세스 |
 | `load_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | 같은 쌍에 부하와 잘못된 사용, 그리고 시작할 때 |
 | `contract_gateway_test` | 테스트 | `tests/` | ChatLib, wirecore (gateway, testing) | `docs/protocol.md` 8절의 LOBBY 계약 |
@@ -203,7 +203,8 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
   그 왕복 시간이 지연 표본 하나다. 와이어는 바뀌지 않는다.
 - 옵션: `--ip --port --session --duration --interval-ms`(기본 1000) `--first-index`(기본 1001)
   `--rooms`(기본 10) `--chats-per-room`(기본 10) `--room-size`(기본 0) `--mode chat|echo|idle`(기본 chat)
-  `--window`(기본 1) `--payload-bytes`(기본 32) `--bind-ip` `--log-level` `--log-dir`.
+  `--window`(기본 1) `--payload-bytes`(기본 32) `--bind-ip` `--report-sec`(기본 5)
+  `--log-level` `--log-dir`.
 - N > 0인 `--room-size N`: 세션마다 `(<n> - first-index) / N + 1` 방에 한 번 들어가 거기서 계속 채팅한다.
   `--rooms`와 `--chats-per-room`은 무시한다.
 - `--mode echo`는 채팅 대신 시각을 담은 DATA를 보내고, `--mode idle`은 하트비트만 보낸다. DATA를 되돌려 주는 서버,
@@ -211,7 +212,23 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
 - `--rooms 0`은 입장 없이 채팅한다. 방이 없는 `bench/`의 서버들을 위한 것이다. `ChatServer`는
   `NOT_IN_ROOM`으로 답한다. `--chats-per-room 0`은 첫 방에서 나가지 않는다.
 - `--first-index`는 `UserName<n>`의 첫 `<n>`이다. 한 서버에 프로세스 여러 개를 붙이면 범위가 겹치지 않아야 한다.
-- `--duration`(초) 0이면 영원히 돈다. 아니면 그 시간 뒤에 통계 한 줄을 출력하고 끝난다:
+- 도는 동안 `--report-sec`초마다 진행 줄 하나를 로그한다. 세션 수와 상관없다. 0이면 끈다.
+
+  ```
+  start: 100 sessions -> 127.0.0.1:10000, 10 rooms, 10 lines per room, a line every 1000 ms, until Ctrl+C
+  all 100 sessions logged in after 0.2 s
+  [   5s] connected 100/100 | in rooms 100 | joins 100 | sent 91/s | received 985/s | p50 1.2 ms p99 4.0 ms
+  [  10s] connected 63/100 (37 lost) | in rooms 63 | joins 28 | sent 70/s | received 520/s | p50 1.1 ms p99 3.8 ms
+  ```
+
+  - `connected`: 로그인했고 아직 열린 세션 수와 전체 수. `lost`: 서버나 오류가 닫은 세션 수.
+  - `in rooms`: 지금 방에 있는 세션 수. `joins`, `p50`, `p99`: 앞 줄 이후의 값.
+  - `sent`, `received`: 앞 줄 이후의 초당 수.
+  - `echo`의 줄에는 방이 없다. `idle`의 줄에는 `connected`만 있다.
+  - 이 줄들은 info 레벨이다. `--log-level warn`이면 숨겨진다. 입장, 퇴장, 채팅마다 찍는 줄은 없다.
+- 세션 실패는 처음 5개만 error로 로그한다. 나머지는 debug 레벨이고 `lost`에 센다.
+- `--duration`(초) 0이면 Ctrl+C까지, 또는 모든 세션이 닫힐 때까지 돈다. 아니면 그 시간 뒤에 끝난다.
+- 끝날 때 통계 한 줄을 stdout의 마지막 줄로 출력한다. Ctrl+C로 끝내도 같다:
   `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples
   rooms_joined room_full member_notis` (`key=value`, 측정 스크립트가 파싱한다).
   - `room_full`은 `ROOM_FULL`을 받은 입장 수, `member_notis`는 받은 `room_member_noti` 수다.

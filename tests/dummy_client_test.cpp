@@ -1,6 +1,6 @@
-// Tests of DummyClient's command line and echo payload (DummyClient/client_options.h).
+// Tests of DummyClient's command line, echo payload (DummyClient/client_options.h) and progress lines (progress.h).
 //
-// DummyClient의 명령줄과 echo 페이로드 테스트(DummyClient/client_options.h).
+// DummyClient의 명령줄, echo 페이로드(DummyClient/client_options.h), 진행 줄(progress.h) 테스트.
 
 #include <cstdlib>
 #include <initializer_list>
@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "DummyClient/client_options.h"
+#include "DummyClient/progress.h"
 #include "wirecore/testing/test_support.h"
 
 #define CHECK(cond)                                                                                                    \
@@ -141,6 +142,90 @@ void test_room_of_index()
     CHECK(room_of(1051, 1001, 50) == 2);
 }
 
+void test_report_sec_option()
+{
+    std::string error;
+    const auto defaults = parse({}, error);
+    CHECK(defaults);
+    CHECK(defaults->report_sec == 5);
+    const auto off = parse({"--report-sec", "0"}, error);
+    CHECK(off);
+    CHECK(off->report_sec == 0);
+    CHECK(rejected({"--report-sec", "-1"}, "--report-sec"));
+    CHECK(rejected({"--report-sec", "x"}, "--report-sec"));
+}
+
+// The second line covers only the time since the first: joins, rates and latency start again.
+// 둘째 줄은 첫 줄 이후의 시간만 다룬다. 입장 수, 속도, 지연을 새로 센다.
+void test_progress_line_is_about_the_interval()
+{
+    progress_report report{client_options{}};
+    progress_totals t;
+    t.sessions = 100;
+    t.connected = 100;
+    t.in_rooms = 99;
+    t.joins = 100;
+    t.sent = 450;
+    t.received = 4500;
+    CHECK(report.line(5.0, t, {3.0, 1.0, 2.0}) ==
+          "[   5s] connected 100/100 | in rooms 99 | joins 100 | sent 90/s | received 900/s | p50 2.0 ms p99 3.0 ms");
+
+    t.connected = 63;
+    t.lost = 37;
+    t.in_rooms = 60;
+    t.joins = 145;
+    t.sent = 500;
+    t.received = 5000;
+    CHECK(report.line(10.0, t, {}) ==
+          "[  10s] connected 63/100 (37 lost) | in rooms 60 | joins 45 | sent 10/s | received 100/s | p50 - p99 -");
+}
+
+void test_progress_line_of_other_modes()
+{
+    progress_totals t;
+    t.sessions = 2;
+    t.connected = 2;
+    t.sent = 10;
+    t.received = 20;
+
+    client_options no_rooms;
+    no_rooms.rooms = 0;
+    CHECK(progress_report(no_rooms).line(5.0, t, {1.0}) ==
+          "[   5s] connected 2/2 | sent 2/s | received 4/s | p50 1.0 ms p99 1.0 ms");
+    client_options echo;
+    echo.mode = client_mode::echo;
+    CHECK(progress_report(echo).line(5.0, t, {1.0}) ==
+          "[   5s] connected 2/2 | sent 2/s | received 4/s | p50 1.0 ms p99 1.0 ms");
+    client_options idle;
+    idle.mode = client_mode::idle;
+    CHECK(progress_report(idle).line(5.0, t, {}) == "[   5s] connected 2/2");
+}
+
+void test_start_line()
+{
+    client_options o;
+    CHECK(start_line(o) == "start: 100 sessions -> 127.0.0.1:10000, 10 rooms, 10 lines per room, a line every 1000 ms, "
+                           "until Ctrl+C");
+    o.duration_sec = 10;
+    o.chats_per_room = 0;
+    CHECK(start_line(o) ==
+          "start: 100 sessions -> 127.0.0.1:10000, 10 rooms, never leaving, a line every 1000 ms, for 10 s");
+    o.room_size = 50;
+    CHECK(start_line(o) == "start: 100 sessions -> 127.0.0.1:10000, fixed rooms of 50, a line every 1000 ms, for 10 s");
+    o.mode = client_mode::echo;
+    CHECK(start_line(o) == "start: 100 sessions -> 127.0.0.1:10000, echo of 32 bytes, 1 in flight, for 10 s");
+    o.mode = client_mode::idle;
+    CHECK(start_line(o) == "start: 100 sessions -> 127.0.0.1:10000, idle, for 10 s");
+}
+
+void test_percentile()
+{
+    CHECK(percentile({}, 0.5) == 0.0);
+    CHECK(percentile({7.0}, 0.99) == 7.0);
+    CHECK(percentile({1.0, 2.0, 3.0, 4.0}, 0.50) == 2.0);
+    CHECK(percentile({1.0, 2.0, 3.0, 4.0}, 0.99) == 4.0);
+}
+
 } // namespace
 
 int main()
@@ -154,6 +239,11 @@ int main()
     modes_and_bind_ip();
     test_room_size_option();
     test_room_of_index();
+    test_report_sec_option();
+    test_progress_line_is_about_the_interval();
+    test_progress_line_of_other_modes();
+    test_start_line();
+    test_percentile();
     std::cout << "dummy_client_test OK\n";
     return 0;
 }

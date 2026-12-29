@@ -121,6 +121,13 @@ std::optional<client_options> parse_client_options(int argc, char* argv[], std::
             return fail("--room-size must be >= 0");
         }
     }
+    if (const char* v = option_value(argc, argv, "--report-sec"))
+    {
+        if (!to_int(v, o.report_sec) || o.report_sec < 0)
+        {
+            return fail("--report-sec must be >= 0");
+        }
+    }
     if (const char* v = option_value(argc, argv, "--log-level"))
     {
         o.log_level = v;

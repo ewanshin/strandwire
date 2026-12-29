@@ -54,7 +54,7 @@ One folder = one CMake target = one vcxproj, all with the same name. The excepti
 | `NetworkClient` | executable | `NetworkClient/` | ProtoLib, wirecore (common, lpn, logging) | Interactive console chat client |
 | `DummyClient` | executable | `DummyClient/` | ProtoLib, wirecore (common, lpn, logging) | Load-test client |
 | `wire_test` | test | `tests/` | ProtoLib, wirecore (lpn, testing) | Byte examples and msgids of `docs/protocol.md` |
-| `dummy_client_test` | test | `tests/` | wirecore (common, lpn, testing) | DummyClient options, echo payload, rooms |
+| `dummy_client_test` | test | `tests/` | wirecore (common, lpn, testing) | DummyClient options, echo payload, rooms, progress lines |
 | `chat_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | `ChatLib` behind a gateway, in one process |
 | `load_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | The same pair under load and abuse, and at start-up |
 | `contract_gateway_test` | test | `tests/` | ChatLib, wirecore (gateway, testing) | The LOBBY contract of `docs/protocol.md` section 8 |
@@ -210,7 +210,8 @@ send path, verify with this.
   pending `<seq>`), the round trip is one latency sample. The wire does not change.
 - Options: `--ip --port --session --duration --interval-ms` (default 1000) `--first-index` (default 1001)
   `--rooms` (default 10) `--chats-per-room` (default 10) `--room-size` (default 0) `--mode chat|echo|idle`
-  (default chat) `--window` (default 1) `--payload-bytes` (default 32) `--bind-ip` `--log-level` `--log-dir`.
+  (default chat) `--window` (default 1) `--payload-bytes` (default 32) `--bind-ip` `--report-sec` (default 5)
+  `--log-level` `--log-dir`.
 - `--room-size N` with N > 0: each session joins room `(<n> - first-index) / N + 1` once and keeps chatting there.
   `--rooms` and `--chats-per-room` are ignored.
 - `--mode echo` sends stamped DATA instead of chat and `--mode idle` only heartbeats. They need a server that
@@ -218,7 +219,23 @@ send path, verify with this.
 - `--rooms 0` chats without joining, for the servers under `bench/`, which have no rooms. `ChatServer`
   answers it with `NOT_IN_ROOM`. `--chats-per-room 0` never leaves the first room.
 - `--first-index` is the first `<n>` of `UserName<n>`. Several processes against one server need disjoint ranges.
-- `--duration` (seconds) 0 runs forever. Otherwise it prints one statistics line after that time and exits:
+- While it runs it logs one progress line every `--report-sec` seconds, whatever the session count. 0 turns it off.
+
+  ```
+  start: 100 sessions -> 127.0.0.1:10000, 10 rooms, 10 lines per room, a line every 1000 ms, until Ctrl+C
+  all 100 sessions logged in after 0.2 s
+  [   5s] connected 100/100 | in rooms 100 | joins 100 | sent 91/s | received 985/s | p50 1.2 ms p99 4.0 ms
+  [  10s] connected 63/100 (37 lost) | in rooms 63 | joins 28 | sent 70/s | received 520/s | p50 1.1 ms p99 3.8 ms
+  ```
+
+  - `connected`: sessions logged in and still open, of all. `lost`: sessions closed by the server or an error.
+  - `in rooms`: sessions in a room now. `joins`, `p50`, `p99`: since the previous line.
+  - `sent`, `received`: per second since the previous line.
+  - `echo` has no rooms in the line. `idle` has only `connected`.
+  - The lines are at info level: `--log-level warn` hides them. There is no line per join, leave or chat.
+- Only the first 5 session failures are logged as errors. The rest are at debug level and counted in `lost`.
+- `--duration` (seconds) 0 runs until Ctrl+C or until every session is closed. Otherwise the run ends after that time.
+- At the end, after Ctrl+C too, it prints one statistics line as the last line of stdout:
   `sessions logged_in connected chats_received throughput_msg_per_s latency_p50_ms latency_p99_ms latency_samples
   rooms_joined room_full member_notis` (`key=value`, parsed by the bench scripts).
   - `room_full` counts joins answered `ROOM_FULL`; `member_notis` counts `room_member_noti` received.

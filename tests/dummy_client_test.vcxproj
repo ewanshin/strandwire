@@ -28,9 +28,11 @@
   <ItemGroup>
     <ClCompile Include="dummy_client_test.cpp" />
     <ClCompile Include="..\DummyClient\client_options.cpp" />
+    <ClCompile Include="..\DummyClient\progress.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\DummyClient\client_options.h" />
+    <ClInclude Include="..\DummyClient\progress.h" />
     <ClInclude Include="..\third_party\wirecore\wirecore\common\server_define.h" />
     <ClInclude Include="..\third_party\wirecore\wirecore\lpn\wire.h" />
     <ClInclude Include="..\third_party\wirecore\wirecore\testing\test_support.h" />

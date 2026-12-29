@@ -1,6 +1,6 @@
 #include <algorithm>
 #include <chrono>
-#include <cmath>
+#include <csignal>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -12,6 +12,7 @@
 #include "DummyClient/client_log.h"
 #include "DummyClient/client_options.h"
 #include "DummyClient/dummy_session.h"
+#include "DummyClient/progress.h"
 
 using namespace wirecore;
 
@@ -23,20 +24,87 @@ void print_usage(std::ostream& out, const char* program)
     out << "Usage: " << program
         << " --ip 127.0.0.1 --port 10000 --session 100 --duration 10 [--mode chat|echo|idle]"
            " [--interval-ms 1000] [--rooms 10] [--chats-per-room 10] [--room-size 0] [--window 1] [--payload-bytes 32]"
-           " [--first-index 1001] [--bind-ip <address>] [--log-level info] [--log-dir <folder>]\n";
+           " [--first-index 1001] [--bind-ip <address>] [--report-sec 5] [--log-level info] [--log-dir <folder>]\n";
 }
 
-// Nearest-rank percentile of sorted samples; 0 when there are none.
-// 정렬한 표본의 nearest-rank 백분위수. 표본이 없으면 0.
-double percentile(const std::vector<double>& sorted, double p)
+// Logs a progress line every --report-sec seconds, from the numbers the sessions keep anyway.
+// --report-sec초마다 진행 줄을 로그한다. 세션이 어차피 갖고 있는 수로 만든다.
+class progress_logger
 {
-    if (sorted.empty())
+public:
+    progress_logger(asio::io_context& io, const client_options& options,
+                    const std::vector<std::shared_ptr<dummy_session>>& list, const session_group& group)
+        : timer_(io),
+          options_(options),
+          list_(list),
+          group_(group),
+          report_(options),
+          seen_(list.size(), 0)
+    {}
+
+    void start()
     {
-        return 0.0;
+        if (options_.report_sec > 0)
+        {
+            started_ = std::chrono::steady_clock::now();
+            timer_.expires_at(started_);
+            next();
+        }
     }
-    const auto rank = static_cast<std::size_t>(std::ceil(p * static_cast<double>(sorted.size())));
-    return sorted[std::max<std::size_t>(rank, 1) - 1];
-}
+
+private:
+    void next()
+    {
+        timer_.expires_at(timer_.expiry() + std::chrono::seconds(options_.report_sec));
+        timer_.async_wait(
+            [this](const std::error_code& ec)
+            {
+                if (!ec)
+                {
+                    log();
+                    next();
+                }
+            });
+    }
+
+    void log()
+    {
+        progress_totals now;
+        now.sessions = list_.size();
+        now.lost = group_.closed_count();
+        std::vector<double> latencies;
+        for (std::size_t i = 0; i < list_.size(); ++i)
+        {
+            const dummy_session& s = *list_[i];
+            if ((s.logged_in() || s.opened()) && s.connected())
+            {
+                ++now.connected;
+            }
+            if (s.in_room())
+            {
+                ++now.in_rooms;
+            }
+            now.joins += s.rooms_joined();
+            now.sent += s.chats_sent() + s.sent();
+            now.received += s.chats_received() + s.received();
+            const std::vector<double>& samples = s.latencies_ms();
+            latencies.insert(latencies.end(), samples.begin() + static_cast<std::ptrdiff_t>(seen_[i]), samples.end());
+            seen_[i] = samples.size();
+        }
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started_;
+        client_log.info(report_.line(elapsed.count(), now, std::move(latencies)));
+    }
+
+    asio::steady_timer timer_;
+    const client_options& options_;
+    const std::vector<std::shared_ptr<dummy_session>>& list_;
+    const session_group& group_;
+    progress_report report_;
+    // latency samples of each session already reported
+    // 세션마다 이미 보고한 지연 표본 수
+    std::vector<std::size_t> seen_;
+    std::chrono::steady_clock::time_point started_;
+};
 
 // The statistics line of chat mode. Returns the exit code: 0 only if every session logged in.
 // chat 모드의 통계 줄. 종료 코드를 반환한다: 모든 세션이 로그인했을 때만 0.
@@ -151,16 +219,45 @@ int main(int argc, char* argv[])
     // 통계를 읽기 위해서일 뿐이다. 그동안은 io_context가 세션을 살아 있게 한다.
     asio::io_context io;
     std::vector<std::shared_ptr<dummy_session>> list;
+    // --duration 0 ends when no session is left. With a duration the run keeps its length, which the bench scripts
+    // rely on.
+    //
+    // --duration 0은 남은 세션이 없으면 끝난다. 시간을 주면 그 길이를 지킨다. 측정 스크립트가 거기에 의존한다.
+    session_group group(static_cast<std::size_t>(std::max(options->sessions, 0)),
+                        options->mode == client_mode::chat ? "logged in" : "opened their tunnel",
+                        [&io, &options]
+                        {
+                            if (options->duration_sec <= 0)
+                            {
+                                client_log.info("every session is closed");
+                                io.stop();
+                            }
+                        });
     const auto started = std::chrono::steady_clock::now();
     try
     {
         const asio::ip::tcp::endpoint target(asio::ip::make_address(options->ip), options->port);
+        // Ctrl+C ends the run like --duration does, so the statistics line is still printed.
+        // Ctrl+C는 --duration처럼 실행을 끝낸다. 그래서 통계 줄이 그대로 출력된다.
+        asio::signal_set signals(io, SIGINT, SIGTERM);
+        signals.async_wait(
+            [&io](const std::error_code& ec, int)
+            {
+                if (!ec)
+                {
+                    io.stop();
+                }
+            });
+        client_log.info(start_line(*options));
         for (int i = 0; i < options->sessions; ++i)
         {
-            auto s = std::make_shared<dummy_session>(io, options->first_index + i, *options);
+            auto s = std::make_shared<dummy_session>(io, options->first_index + i, *options, group);
             s->start(target);
             list.push_back(std::move(s));
         }
+
+        progress_logger progress(io, *options, list, group);
+        progress.start();
 
         // --duration N stops the whole run after N seconds; 0 runs until Ctrl+C.
         // --duration N은 N초 후 전체 실행을 멈춘다. 0이면 Ctrl+C까지 실행한다.

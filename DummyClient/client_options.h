@@ -49,6 +49,9 @@ struct client_options
     int window = 1;
     // echo only / echo 전용
     int payload_bytes = 32;
+    // seconds between two progress lines in the log; 0 = none
+    // 로그의 진행 줄 사이의 초. 0이면 없다
+    int report_sec = 5;
     // empty = the logger's default / 비어 있으면 로거 기본값
     std::string log_level;
     std::string log_dir;

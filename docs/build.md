@@ -208,7 +208,8 @@ On Linux and macOS:
   - `--log-level trace|debug|info|warn|error|fatal|off` (default info).
   - `--log-dir <folder>` (default none = console only).
 - DummyClient's per-session `LOGIN OK` is at debug level and hidden by default.
-- DummyClient exits after `--duration` seconds; exit code 0 when every session logged in.
+- DummyClient logs a progress line every `--report-sec` seconds (default 5).
+- DummyClient exits after `--duration` seconds, or on Ctrl+C when it is 0; exit code 0 when every session logged in.
   `--interval-ms` (default 1000) sets the chat interval per session.
 - `tools/bench_gateway.sh` measures `GatewayServer` with `ChatServer` or `EchoServer`, Linux only
   (`docs/benchmark.md`). `tools/bench.sh` measures the comparison servers of `bench/`.

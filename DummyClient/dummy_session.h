@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,6 +17,42 @@
 #include "chat.pb.h"
 #include "wirecore/lpn/dispatcher.h"
 #include "wirecore/lpn/frame.h"
+
+// What the sessions of one run share: how many are ready or closed. It logs once when all are ready, and the first
+// failures; the rest go to debug level, so that 1000 sessions of a stopped server do not write 1000 lines.
+//
+// 한 실행의 세션들이 함께 쓰는 것: 준비된 수와 닫힌 수. 모두 준비되면 한 번 로그하고, 실패는 처음 몇 개만 로그한다.
+// 나머지는 debug 레벨로 보낸다. 멈춘 서버의 세션 1000개가 1000줄을 쓰지 않게 하기 위해서다.
+class session_group
+{
+public:
+    static constexpr std::size_t MAX_FAILURE_LINES = 5;
+
+    // on_all_closed runs when the last session closes
+    // on_all_closed는 마지막 세션이 닫힐 때 불린다
+    session_group(std::size_t sessions, std::string ready_text, std::function<void()> on_all_closed);
+
+    void ready();
+    void closed();
+    // logs why a session ends
+    // 세션이 끝나는 이유를 로그한다
+    void failure(const std::string& text);
+    std::size_t closed_count() const noexcept
+    {
+        return closed_;
+    }
+
+private:
+    std::size_t sessions_;
+    // "logged in" or "opened their tunnel"
+    // "logged in" 또는 "opened their tunnel"
+    std::string ready_text_;
+    std::function<void()> on_all_closed_;
+    std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
+    std::size_t ready_ = 0;
+    std::size_t closed_ = 0;
+    std::size_t failures_ = 0;
+};
 
 // One load-test connection. It binds --bind-ip if given, opens the LOBBY tunnel and then does what --mode says:
 // idle only heartbeats; echo sends stamped DATA (`window` in flight, or one every `interval` when window is 0) and
@@ -46,9 +83,9 @@
 class dummy_session : public std::enable_shared_from_this<dummy_session>
 {
 public:
-    // index is the player name "UserName<index>" and the sender index of echo payloads
-    // index는 플레이어 이름 "UserName<index>"와 echo 페이로드의 보낸 세션 index다
-    dummy_session(asio::io_context& io, int index, const client_options& options);
+    // index is the player name "UserName<index>" and the sender index of echo payloads. group must outlive the session.
+    // index는 플레이어 이름 "UserName<index>"와 echo 페이로드의 보낸 세션 index다. group은 세션보다 오래 살아야 한다.
+    dummy_session(asio::io_context& io, int index, const client_options& options, session_group& group);
 
     void start(asio::ip::tcp::endpoint target);
     bool logged_in() const noexcept
@@ -64,6 +101,16 @@ public:
     std::size_t chats_received() const noexcept
     {
         return chats_received_;
+    }
+    std::size_t chats_sent() const noexcept
+    {
+        return chats_sent_;
+    }
+    // between the answer to a join and the answer to the leave
+    // 입장의 답과 퇴장의 답 사이
+    bool in_room() const noexcept
+    {
+        return in_room_;
     }
     std::size_t rooms_joined() const noexcept
     {
@@ -129,6 +176,7 @@ private:
     void on_room_member_noti(const chat::room_member_noti& noti);
 
     asio::io_context& io_;
+    session_group& group_;
     asio::ip::tcp::socket socket_;
     // paces chat lines, or the open-loop echo payloads
     // 채팅 줄, 또는 open-loop echo 페이로드의 간격을 잡는다
@@ -155,6 +203,9 @@ private:
     std::string name_;
     std::uint64_t lobby_sid_ = 0;
     bool logged_in_ = false;
+    bool closed_ = false;
+    bool in_room_ = false;
+    std::size_t chats_sent_ = 0;
     std::size_t chats_received_ = 0;
     std::size_t rooms_joined_ = 0;
     std::size_t room_full_ = 0;

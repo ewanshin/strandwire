@@ -29,9 +29,11 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="client_options.cpp" />
     <ClCompile Include="dummy_session.cpp" />
+    <ClCompile Include="progress.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="client_options.h" />
+    <ClInclude Include="progress.h" />
     <ClInclude Include="dummy_session.h" />
     <ClInclude Include="client_log.h" />
   </ItemGroup>

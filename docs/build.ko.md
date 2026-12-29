@@ -206,7 +206,8 @@ Linux와 macOS에서:
   - `--log-level trace|debug|info|warn|error|fatal|off` (기본 info).
   - `--log-dir <folder>` (기본 없음 = 콘솔만).
 - DummyClient의 세션별 `LOGIN OK`는 debug 레벨이라 기본으로는 숨겨진다.
-- DummyClient는 `--duration` 초 뒤에 끝난다. 모든 세션이 로그인했으면 종료 코드 0.
+- DummyClient는 `--report-sec`초마다(기본 5) 진행 줄을 로그한다.
+- DummyClient는 `--duration` 초 뒤에, 0이면 Ctrl+C에 끝난다. 모든 세션이 로그인했으면 종료 코드 0.
   `--interval-ms`(기본 1000)는 세션별 채팅 주기다.
 - `tools/bench_gateway.sh`는 `ChatServer`나 `EchoServer`를 둔 `GatewayServer`를 측정한다. Linux 전용이다
   (`docs/benchmark.ko.md`). `tools/bench.sh`는 `bench/`의 비교 서버를 측정한다.
