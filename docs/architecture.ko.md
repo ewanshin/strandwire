@@ -153,6 +153,8 @@ GatewayServer --ip 127.0.0.1 --sid 0.0.2.1  --config ChatServer/gateway_config.e
   `room_member_noti{joined=false}`를 받는다.
 - `linger_ms` 안에 같은 연결에서 CONNECT하면 다시 붙는다. 로그인은 남고 방에는 없다.
 - 시간이 끝나면 세션이 닫히고 로그인이 사라진다.
+- `ChatServer`는 터널이 닫히면 `disconnected`를, 로그인이 사라지면 이유와 함께 `logged out`을 로그한다.
+  둘 다 `login ok`처럼 info 레벨이고 로그인한 세션만 찍는다. `linger_ms`가 0이면 `logged out`만 나온다.
 - 새 연결은 새 ctx이므로 새 세션이다.
 
 ### 과부하

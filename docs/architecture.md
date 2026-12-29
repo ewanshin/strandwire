@@ -159,6 +159,9 @@ Ordering: **every record to one session is sent by that session's shard.** So:
   `room_member_noti{joined=false}`.
 - A CONNECT on the same connection within `linger_ms` reattaches it: still logged in, in no room.
 - When the time ends, the session closes and the login is gone.
+- `ChatServer` logs `disconnected` when the tunnel closes and `logged out` with the reason when the login is gone.
+  Both are at info level, like `login ok`, and only for logged-in sessions. With `linger_ms` 0 there is only
+  `logged out`.
 - A new connection is a new ctx, so a new session.
 
 ### Overload

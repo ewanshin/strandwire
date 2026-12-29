@@ -23,6 +23,26 @@ std::string key_text(const wirecore::session_key& k)
     return std::to_string(k.gateway) + "/" + std::to_string(k.ctx);
 }
 
+const char* reason_text(wirecore::close_reason why)
+{
+    switch (why)
+    {
+    case wirecore::close_reason::disconnect:
+        return "disconnected";
+    case wirecore::close_reason::timeout:
+        return "timeout";
+    case wirecore::close_reason::gateway_down:
+        return "gateway down or server stopping";
+    case wirecore::close_reason::closed_by_service:
+        return "closed by the server";
+    case wirecore::close_reason::replaced:
+        return "replaced";
+    case wirecore::close_reason::linger_ended:
+        return "not back in time";
+    }
+    return "unknown";
+}
+
 } // namespace
 
 // The login and room state of one session.
@@ -293,14 +313,24 @@ void chat_service::on_detach(wirecore::backend_shard&, const wirecore::session_k
     auto& p = *static_cast<player*>(s);
     drop_room(k, p);
     p.epoch = ++next_serial_;
+    if (p.logged_in())
+    {
+        server_log.info("[chat ", key_text(k), "] disconnected: id=", p.id, " name=", p.name);
+    }
 }
 
 void chat_service::on_close(wirecore::backend_shard&, const wirecore::session_key& k, wirecore::service_session* s,
-                            wirecore::close_reason)
+                            wirecore::close_reason why)
 {
     if (s != nullptr)
     {
-        drop_room(k, *static_cast<player*>(s));
+        auto& p = *static_cast<player*>(s);
+        drop_room(k, p);
+        if (p.logged_in())
+        {
+            server_log.info("[chat ", key_text(k), "] logged out: id=", p.id, " name=", p.name, " (", reason_text(why),
+                            ")");
+        }
     }
     players_.erase(k);
 }
