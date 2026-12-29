@@ -1,0 +1,5 @@
+ChatServer에서 로그인한 세션이 끝날 때 로그한다
+
+info 레벨에는 "login ok"만 있어서 누가 나갔는지 로그에 보이지 않았다. 이제
+ChatServer는 터널이 닫히면 "disconnected"를, 로그인이 사라지면 이유와 함께
+"logged out"을 로그한다. 로그인은 linger_ms 뒤에 사라진다.
